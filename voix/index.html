@@ -98,15 +98,20 @@ nav a svg{width:24px;height:24px}nav a.on{color:var(--nv)}
     <div id="gRec"></div>
   </div>
   <div class="card" id="gOpts">
+    <h3>Réglages du chant</h3>
+    <p class="mut sm">Méthode reconnue (système MySong de Microsoft Research) : on chante sur un métronome, l'application connaît alors chaque mesure et pose un accord par mesure. C'est le réglage le plus fiable. Avec des écouteurs filaires, le clic ne se mélange pas à votre voix.</p>
     <div class="grid2">
-      <label class="sm">Style<br><select id="gStyle"><option value="gospel">Gospel (accords enrichis)</option><option value="simple">Simple (accords de base)</option></select></label>
+      <label class="sm">Métronome pendant le chant<br><select id="gMetro"><option value="1">Oui (recommandé)</option><option value="0">Non, je chante librement</option></select></label>
+      <label class="sm">Tempo : <b id="gBpmV">80</b> battements/min<br><input type="range" id="gBpm" min="50" max="150" value="80"></label>
+      <label class="sm">Mesure<br><select id="gBar"><option value="4">4 temps</option><option value="3">3 temps (valse, « Amazing Grace »)</option></select></label>
+      <label class="sm">Changement d'accord<br><select id="gEvery"><option value="1">Une fois par mesure</option><option value="2">Deux fois par mesure</option></select></label>
+      <label class="sm">Style des accords<br><select id="gStyle"><option value="gospel">Gospel (accords enrichis)</option><option value="simple">Simple (accords de base)</option></select></label>
       <label class="sm">Tonalité<br><select id="gKey"></select></label>
-      <label class="sm">Tempo<br><select id="gTempoMode"><option value="auto">Automatique (détecté)</option><option value="man">Manuel</option></select></label>
-      <label class="sm">Tempo : <b id="gBpmV">—</b> battements/min<br><input type="range" id="gBpm" min="50" max="150" value="76" disabled></label>
-      <label class="sm">Un accord tous les<br><select id="gBeats"><option value="2">2 temps</option><option value="4" selected>4 temps</option><option value="1">1 temps</option></select></label>
+      <label class="sm">Rythme du piano à l'écoute<br><select id="gPat"><option value="gospel">Gospel (basse et accords sur les temps)</option><option value="ballade">Ballade (accords sur les temps 1 et 3)</option><option value="arpege">Arpèges</option><option value="tenu">Accords tenus</option></select></label>
     </div>
-    <div class="row" style="margin-top:10px"><button class="b" id="gTap">Taper le tempo</button><span class="mut sm" id="gTapInfo">Touchez 4 fois en rythme pour régler le tempo</span></div>
+    <div class="row" style="margin-top:10px"><button class="b" id="gTap">Taper le tempo</button><button class="b" id="gClick">Écouter le métronome</button><span class="mut sm" id="gTapInfo">Touchez 4 fois en rythme pour régler le tempo</span></div>
   </div>
+  <div id="gCount" style="display:none;position:fixed;inset:0;z-index:20;background:rgba(11,37,69,.92);color:#fff;align-items:center;justify-content:center;flex-direction:column;font-weight:800"><div id="gCountN" style="font-size:96px">1</div><div style="font-size:18px">Préparez-vous… chantez au « 1 » suivant</div></div>
   <div id="gRes"></div>
 </section>
 
@@ -526,6 +531,97 @@ E.harmonize = function (notes, o) {
   });
   return { key, flat, voc, chords: out, win };
 };
+
+// ===== Harmonisation de type MySong (Simon, Morris & Basu, CHI 2008) =====
+// segments = mesures (grille du métronome), observation = histogramme des 12 notes par mesure,
+// modèle de Markov caché (émission + transition) décodé par Viterbi, tonalité = celle qui maximise la vraisemblance.
+E.emission = function (ch, tonic, minor) {
+  const scale = (minor ? [0, 2, 3, 5, 7, 8, 10, 11] : [0, 2, 4, 5, 7, 9, 11]).map(i => (tonic + i) % 12);
+  const iv = E.Q[ch.q].iv.map(i => i % 12), w = new Array(12).fill(0);
+  for (let pc = 0; pc < 12; pc++) {
+    const r = (pc - ch.root + 12) % 12, k = iv.indexOf(r);
+    if (r === 0) w[pc] = 1.0;
+    else if (k >= 0 && (r === 3 || r === 4)) w[pc] = 1.0;
+    else if (k >= 0 && (r === 7 || r === 6 || r === 8)) w[pc] = 0.85;
+    else if (k >= 0 && (r === 10 || r === 11)) w[pc] = 0.7;
+    else if (k >= 0) w[pc] = 0.55; // 9e, 6te, 13e, 4te suspendue
+    else if (scale.includes(pc)) w[pc] = 0.14; // note de passage diatonique
+    else w[pc] = 0.03; // note étrangère à la tonalité
+  }
+  const z = w.reduce((a, b) => a + b, 0); return w.map(v => Math.log(v / z));
+};
+E.segments = function (an, notes, o) {
+  const v = an.frames.filter(f => f.m); if (!v.length) return [];
+  const first = v[0].t, last = v[v.length - 1].t + an.dt, win = o.beats * o.beatDur, bnd = [];
+  if (o.origin !== undefined && o.origin !== null) {
+    let k = Math.floor((first - o.origin) / win + 0.15); let t = o.origin + k * win;
+    while (t < last - 0.25 * win) { bnd.push(t); t += win; } bnd.push(t);
+  } else {
+    const ons = notes.filter(n => n.t1 - n.t0 >= 0.12).map(n => n.t0), start = notes.length ? notes[0].t0 : first;
+    bnd.push(start); let g = start;
+    while (g + win < last - 0.25 * win) {
+      g += win; let best = g, bd = 0.35 * win;
+      ons.forEach(t => { const d = Math.abs(t - g); if (d < bd && t > bnd[bnd.length - 1] + 0.4 * win) { bd = d; best = t; } });
+      bnd.push(Math.max(best, bnd[bnd.length - 1] + 0.3 * win)); g = bnd[bnd.length - 1];
+    }
+    bnd.push(Math.max(last, bnd[bnd.length - 1] + 0.3 * win));
+  }
+  const seg = [];
+  for (let k = 0; k + 1 < bnd.length; k++) {
+    const a = bnd[k], b = bnd[k + 1], h = new Array(12).fill(0);
+    an.frames.forEach(f => { if (!f.m || f.m > 88 || f.t < a || f.t >= b) return; const pc = ((Math.round(f.m - (o.off || 0)) % 12) + 12) % 12; h[pc] += an.dt * (f.t < a + 0.2 * (b - a) ? 1.5 : 1); });
+    seg.push({ a, b, h });
+  }
+  return seg;
+};
+E.hmm = function (seg, key, gospel, lastPc) {
+  const flat = E.flatKey(key.tonic, key.minor);
+  const voc = E.VOCAB[(key.minor ? 'min' : 'maj') + (gospel ? 'G' : 'S')].map(v => E.mkChord(key.tonic, v, flat));
+  const N = voc.length, em = voc.map(c => E.emission(c, key.tonic, key.minor));
+  const T = voc.map(a => { const r = voc.map(b => Math.exp(1.4 * E.trans(a, b, true))), z = r.reduce((x, y) => x + y, 0); return r.map(x => Math.log(x / z)); });
+  const Te = voc.map(a => { const r = voc.map(b => Math.exp(1.4 * E.trans(a, b, false))), z = r.reduce((x, y) => x + y, 0); return r.map(x => Math.log(x / z)); });
+  const prior = voc.map(c => Math.log(Math.exp(2 * (E.PRIOR[c.deg] || 0)) * (c.kind ? 0.6 : 1)));
+  const obs = seg.map(s => { const tot = s.h.reduce((a, b) => a + b, 0) || 1; return voc.map((c, j) => s.h.reduce((acc, w, pc) => acc + (w / tot) * 4 * em[j][pc], 0)); });
+  const empty = seg.map(s => s.h.reduce((a, b) => a + b, 0) < 0.05);
+  let sc = voc.map((c, j) => prior[j] + obs[0][j] + (c.deg === 'I' || c.deg === 'i' ? 1.0 : 0)); const bp = [];
+  for (let k = 1; k < seg.length; k++) {
+    const ns = [], b = [];
+    for (let j = 0; j < N; j++) { let best = -1e9, bi = 0; const M = empty[k] ? Te : T; for (let i = 0; i < N; i++) { const v = sc[i] + M[i][j]; if (v > best) { best = v; bi = i; } } ns.push(best + obs[k][j]); b.push(bi); }
+    sc = ns; bp.push(b);
+  }
+  const fin = sc.map((v, j) => v + ((voc[j].deg === 'I' || voc[j].deg === 'i') ? (lastPc === key.tonic ? 1.5 : 0.6) : 0) - (voc[j].kind ? 1 : 0));
+  let j = fin.indexOf(Math.max(...fin)); const total = fin[j], path = [j];
+  for (let k = bp.length - 1; k >= 0; k--) { j = bp[k][j]; path.unshift(j); }
+  return { total, path, voc, obs, flat };
+};
+E.harmonize2 = function (an, notes, o) {
+  const seg = E.segments(an, notes, o); if (!seg.length) return null;
+  const gospel = o.style !== 'simple', lastPc = notes.length ? ((notes[notes.length - 1].midi % 12) + 12) % 12 : -1;
+  let best = null;
+  const keys = o.key ? [o.key] : [].concat(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(t => [{ tonic: t, minor: false }, { tonic: t, minor: true }]));
+  const ranking = [];
+  // choix de la tonalité : vraisemblance avec les accords de base (MySong) + profil de Krumhansl + note finale
+  const prof = {}; [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].forEach(t => [false, true].forEach(mi => prof[t + '-' + mi] = 0));
+  const h = new Array(12).fill(0); seg.forEach(sg => sg.h.forEach((w, pc) => h[pc] += w));
+  const pn = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(pc => ({ t0: 0, t1: h[pc], midi: pc }));
+  const corr = (tonic, minor) => { const MA = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MI = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], p = minor ? MI : MA;
+    const ys = p.map((_, i) => p[(i - tonic + 12) % 12]), mx = h.reduce((a, b) => a + b) / 12, my = ys.reduce((a, b) => a + b) / 12; let n = 0, dx = 0, dy = 0;
+    for (let i = 0; i < 12; i++) { n += (h[i] - mx) * (ys[i] - my); dx += (h[i] - mx) ** 2; dy += (ys[i] - my) ** 2; } return dx && dy ? n / Math.sqrt(dx * dy) : 0; };
+  keys.forEach(k => {
+    const r0 = E.hmm(seg, k, false, lastPc);
+    const sc = r0.total / Math.max(1, seg.length) * 2 + 4 * corr(k.tonic, k.minor) + (lastPc === k.tonic ? 1.2 : 0) + (k.minor ? -0.4 : 0);
+    ranking.push({ key: k, sc });
+    if (!best || sc > best.sc) best = { sc, key: k };
+  });
+  ranking.sort((a, b) => b.sc - a.sc);
+  const key = best.key, r = E.hmm(seg, key, gospel, lastPc);
+  const chords = seg.map((s, k) => {
+    const alt = r.obs[k].map((v, i) => [v, i]).sort((p, q) => q[0] - p[0]).map(p => p[1]).filter(i => i !== r.path[k]).slice(0, 3);
+    return { t0: s.a, t1: s.b, chord: r.voc[r.path[k]], alts: alt.map(i => r.voc[i]), mel: s.h.map((w, pc) => [pc, w]).filter(x => x[1] > 0) };
+  });
+  return { key: { ...key }, flat: r.flat, voc: r.voc, chords, win: o.beats * o.beatDur, otherKeys: ranking.slice(1, 3).map(x => x.key) };
+};
+
 E.keyName = (k) => (E.flatKey(k.tonic, k.minor) ? E.FL : E.SH)[k.tonic] + (k.minor ? ' mineur' : ' majeur');
 
 // ---- Voicings piano ----
@@ -705,7 +801,7 @@ function recorder(box, o) {
     catch (e) { q('[data-c]').textContent = 'Analyse impossible : ' + e.message; }
   };
   btn.onclick = async () => {
-    if (stop) { clearTimeout(timer); const s = stop; stop = null; btn.classList.remove('on'); btn.textContent = 'Enregistrer à nouveau'; finish(s()); return; }
+    if (stop) { clearTimeout(timer); o.stop && o.stop(); const s = stop; stop = null; btn.classList.remove('on'); btn.textContent = 'Enregistrer à nouveau'; finish(s()); return; }
     try {
       stopAll();
       stop = await recStart((p) => {
@@ -718,6 +814,7 @@ function recorder(box, o) {
           o.live && o.live(p.m);
         }
       });
+      o.start && o.start(ctx.currentTime);
       btn.classList.add('on'); btn.textContent = 'Arrêter';
       timer = setTimeout(() => btn.onclick(), (o.max || 60) * 1000);
     } catch (e) { q('[data-c]').textContent = 'Accès au micro refusé. Autorisez le micro pour Safari dans les Réglages de l\'iPhone.'; }
@@ -977,31 +1074,54 @@ function evalEx(e, an, out) {
 let G = { notes: null, rec: null, h: null };
 const keyOpts = () => '<option value="auto">Détection automatique</option>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap(t => [[t, 0], [t, 1]]).map(([t, mi]) => `<option value="${t}-${mi}">${E.keyName({ tonic: t, minor: !!mi })}</option>`).join('');
 $('gKey').innerHTML = keyOpts();
-recorder($('gRec'), { max: 90, done: (rec, an) => {
-  G.rec = rec; G.an = an; const raw = E.segment(an); G.off = E.tuning(raw); G.notes = E.clean(raw, G.off); G.bpmAuto = E.tempo(G.notes);
-  if ($('gTempoMode').value === 'auto') { $('gBpm').value = G.bpmAuto; $('gBpmV').textContent = G.bpmAuto; }
-  harmon();
-} });
-$('gTempoMode').onchange = () => { const man = $('gTempoMode').value === 'man'; $('gBpm').disabled = !man; if (!man && G.bpmAuto) { $('gBpm').value = G.bpmAuto; $('gBpmV').textContent = G.bpmAuto; } harmon(); };
-['gStyle', 'gKey', 'gBeats'].forEach(id => $(id).onchange = harmon);
+const beatDur = () => 60 / +$('gBpm').value;
+let noiseBuf = null;
+function click(t, acc) { // clic de bruit filtré, sans hauteur : il ne perturbe pas la détection des notes
+  if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.03), ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length / 6)); }
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = acc ? 2500 : 4000; g.gain.value = acc ? 1.2 : 0.8;
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); live.push(s);
+}
+let metroTimers = [];
+function metroStart(tCap) {
+  const bd = beatDur(), bar = +$('gBar').value, first = ctx.currentTime + 0.15;
+  G.origin = first + bar * bd - tCap; G.metroBd = bd; G.metroBar = bar;
+  for (let k = 0; k < bar + 400; k++) click(first + k * bd, k % bar === 0);
+  const ov = $('gCount'); ov.style.display = 'flex';
+  for (let k = 0; k <= bar; k++) metroTimers.push(setTimeout(() => { if (k < bar) $('gCountN').textContent = k + 1; else ov.style.display = 'none'; }, (first - ctx.currentTime + k * bd) * 1000));
+}
+function metroStop() { metroTimers.forEach(clearTimeout); metroTimers = []; $('gCount').style.display = 'none'; live.forEach(o => { try { o.stop(); } catch (e) { } }); live = []; }
+recorder($('gRec'), { max: 120,
+  start: (tCap) => { G.origin = null; if ($('gMetro').value === '1') metroStart(tCap); },
+  stop: () => metroStop(),
+  done: (rec, an) => {
+    G.rec = rec; G.an = an; const raw = E.segment(an); G.off = E.tuning(raw); G.notes = E.clean(raw, G.off);
+    G.metro = G.origin !== null && G.origin !== undefined;
+    if (!G.metro) { const b = E.tempo(G.notes); $('gBpm').value = b; $('gBpmV').textContent = b; }
+    harmon();
+  } });
+['gStyle', 'gKey', 'gBar', 'gEvery'].forEach(id => $(id).onchange = harmon);
 $('gBpm').oninput = () => { $('gBpmV').textContent = $('gBpm').value; };
-$('gBpm').onchange = harmon;
+$('gBpm').onchange = () => { if (G.an && !G.metro) harmon(); };
+$('gClick').onclick = () => { ac(); stopAll(); const bd = beatDur(), bar = +$('gBar').value, t0 = ctx.currentTime + 0.1; for (let k = 0; k < bar * 2; k++) click(t0 + k * bd, k % bar === 0); };
 let taps = [];
-$('gTap').onclick = () => { const n = performance.now(); taps = taps.filter(t => n - t < 3000); taps.push(n); if (taps.length >= 4) { const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1), b = Math.round(60000 / d); if (b >= 50 && b <= 150) { $('gTempoMode').value = 'man'; $('gBpm').disabled = false; $('gBpm').value = b; $('gBpmV').textContent = b; $('gTapInfo').textContent = 'Tempo réglé : ' + b; harmon(); } } else $('gTapInfo').textContent = 'Encore ' + (4 - taps.length) + ' fois…'; };
+$('gTap').onclick = () => { const n = performance.now(); taps = taps.filter(t => n - t < 3000); taps.push(n); if (taps.length >= 4) { const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1), b = Math.round(60000 / d); if (b >= 50 && b <= 150) { $('gBpm').value = b; $('gBpmV').textContent = b; $('gTapInfo').textContent = 'Tempo réglé : ' + b; if (G.an && !G.metro) harmon(); } } else $('gTapInfo').textContent = 'Encore ' + (4 - taps.length) + ' fois…'; };
 function harmon() {
   if (!G.notes || !G.notes.length) { if (G.rec) $('gRes').innerHTML = '<div class="card"><p class="mut">Aucune note détectée : chantez plus fort ou plus près.</p></div>'; return; }
   const kv = $('gKey').value, key = kv === 'auto' ? null : { tonic: +kv.split('-')[0], minor: kv.split('-')[1] === '1' };
-  G.h = E.harmonize(G.notes, { bpm: +$('gBpm').value, beats: +$('gBeats').value, style: $('gStyle').value, key });
+  const bar = G.metro ? G.metroBar : +$('gBar').value, bd = G.metro ? G.metroBd : beatDur();
+  G.h = E.harmonize2(G.an, G.notes, { beats: bar / +$('gEvery').value, beatDur: bd, origin: G.metro ? G.origin : null, off: G.off, style: $('gStyle').value, key });
+  if (!G.h) { $('gRes').innerHTML = '<div class="card"><p class="mut">Aucune note détectée : chantez plus fort ou plus près.</p></div>'; return; }
+  G.bd = bd; G.bar = bar;
   drawG();
 }
 function drawG() {
   const h = G.h, flat = h.flat; let prev = null;
   h.chords.forEach(c => { c.v = E.voicing(c.chord, prev); prev = c.v.rh; });
   const uniq = []; h.chords.forEach(c => { if (!uniq.find(u => u.in === c.chord.in)) uniq.push(c.chord); });
-  $('gRes').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><div><div class="mut sm">Tonalité ${$('gKey').value === 'auto' ? 'détectée' : 'choisie'}</div><h2>${E.keyName(h.key)}</h2></div><div class="tag">${h.chords.length} accords · ${uniq.length} différents</div></div>
+  $('gRes').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><div><div class="mut sm">Tonalité ${$('gKey').value === 'auto' ? 'détectée' : 'choisie'}</div><h2>${E.keyName(h.key)}</h2></div><div class="tag">${h.chords.length} accords · ${uniq.length} différents</div></div>${h.otherKeys && $('gKey').value === 'auto' ? `<div class="row sm" style="margin-top:6px"><span class="mut">Autres tonalités possibles :</span>${h.otherKeys.map(k => `<button class="b sm" data-k="${k.tonic}-${k.minor ? 1 : 0}">${E.keyName(k)}</button>`).join('')}</div>` : ''}
     <div class="grid2 w3" style="margin:8px 0">
       <div class="kpi"><div class="l">Notes chantées</div><div class="v">${G.notes.length}</div><div class="l">${fmtT(G.notes[G.notes.length - 1].t1 - G.notes[0].t0)} de chant</div></div>
-      <div class="kpi"><div class="l">Tempo</div><div class="v">${$('gBpm').value}</div><div class="l">${$('gTempoMode').value === 'auto' ? 'détecté automatiquement' : 'réglé à la main'}</div></div>
+      <div class="kpi"><div class="l">Tempo</div><div class="v">${Math.round(60 / G.bd)}</div><div class="l">${G.metro ? 'métronome, mesures de ' + G.bar + ' temps' : 'estimé sur votre chant (sans métronome)'}</div></div>
       <div class="kpi"><div class="l">Justesse globale</div><div class="v">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'juste' : (G.off > 0 ? '+' : '−') + Math.abs(Math.round(G.off * 100)) + ' c'}</div><div class="l">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'accord global correct' : 'vous chantez un peu ' + (G.off > 0 ? 'haut' : 'bas') + ' : corrigé pour l\'analyse'}</div></div></div>
     <p class="mut sm">Votre mélodie : ${G.notes.slice(0, 30).map(n => shortN(n.midi, flat)).join(' ')}${G.notes.length > 30 ? '…' : ''}</p>
     ${roll(h)}
@@ -1015,6 +1135,7 @@ function drawG() {
   showChord(0);
   $('gGrid').querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; showChord(i, true); });
   $('gRes').querySelectorAll('[data-pl]').forEach(b => b.onclick = () => playG(b.dataset.pl));
+  $('gRes').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { $('gKey').value = b.dataset.k; harmon(); });
 }
 
 function roll(h) {
@@ -1046,7 +1167,20 @@ function playG(mode) {
     const b = ctx.createBuffer(1, G.rec.data.length, G.rec.sr); b.getChannelData(0).set(G.rec.data);
     const s = ctx.createBufferSource(), vg = ctx.createGain(); vg.gain.value = $('vVoix').value / 100 * 1.6; s.buffer = b; s.connect(vg); vg.connect(ctx.destination); s.start(t0); srcs.push(s);
   }
-  h.chords.forEach(c => chordAt(c.v, t0 + c.t0 - base, c.t1 - c.t0, 0.15, pg));
+  const pat = $('gPat').value, bd = G.bd;
+  h.chords.forEach(c => {
+    const s0 = t0 + c.t0 - base, L = c.t1 - c.t0, nb = Math.max(1, Math.round(L / bd));
+    if (pat === 'tenu') return chordAt(c.v, s0, L, 0.15, pg);
+    for (let k = 0; k < nb; k++) {
+      const tb = s0 + k * bd, beat = Math.round((c.t0 - (G.metro ? G.origin : h.chords[0].t0)) / bd + k);
+      if (pat === 'ballade') { if (k % 2 === 0) chordAt(c.v, tb, bd * 2, 0.14, pg); }
+      else if (pat === 'arpege') { const ns = [c.v.lh[0]].concat(c.v.rh, [c.v.rh[1] || c.v.rh[0]]); tone(ns[(2 * k) % ns.length], tb, bd, 0.17, pg); tone(ns[(2 * k + 1) % ns.length], tb + bd / 2, bd, 0.15, pg); if (k === 0) tone(c.v.lh[0], tb, L, 0.16, pg); }
+      else { // gospel : basse sur 1 et 3, accord main droite sur 2 et 4, rebond en croche
+        if (beat % 2 === 0) { c.v.lh.forEach(m => tone(m, tb, bd * 1.6, 0.17, pg)); if (k === 0) c.v.rh.forEach((m, i) => tone(m, tb + 0.01 * i, bd, 0.11, pg)); }
+        else { c.v.rh.forEach((m, i) => tone(m, tb + 0.008 * i, bd * 0.45, 0.13, pg)); c.v.rh.forEach((m, i) => tone(m, tb + bd / 2 + 0.008 * i, bd * 0.4, 0.09, pg)); }
+      }
+    }
+  });
   if (mode === 'mel') G.notes.forEach(n => tone(n.midi, t0 + n.t0 - base, n.t1 - n.t0, 0.24, pg));
   let last = -1;
   const n0 = G.notes[0].t0, Tt = Math.max(G.notes[G.notes.length - 1].t1, h.chords[h.chords.length - 1].t1) - n0 + 0.2, hd = $('gHead');
