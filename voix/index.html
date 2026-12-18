@@ -48,8 +48,8 @@ header .in{max-width:1000px;margin:0 auto;display:flex;justify-content:space-bet
 header h1{font-size:20px;font-weight:700}header .sub{font-size:13px;opacity:.75}
 main{max-width:1000px;margin:0 auto;padding:4px 16px calc(96px + env(safe-area-inset-bottom))}
 nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--ln);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:9}
-nav .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;color:var(--mut);text-decoration:none;font-size:12px;font-weight:600;min-height:48px}
+nav .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;color:var(--mut);text-decoration:none;font-size:11px;font-weight:600;min-height:48px}
 nav a svg{width:24px;height:24px}nav a.on{color:var(--nv)}
 .view{display:none}.view.on{display:block}
 </style>
@@ -122,6 +122,9 @@ nav a svg{width:24px;height:24px}nav a.on{color:var(--nv)}
     <div id="pList"></div>
   </div>
 </section>
+
+<!-- ===== EVOLUTION ===== -->
+<section class="view" id="v-evolution"><div id="evoBox"></div></section>
 
 <!-- ===== METHODE ===== -->
 <section class="view" id="v-methode">
@@ -570,7 +573,7 @@ try { const s = localStorage.getItem(KEY); if (s) D = Object.assign(D, JSON.pars
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { } };
 const addMesure = (skill, v, src, ex) => { D.mesures.push({ date: today(), skill, v: Math.round(v * 10) / 10, src, ex: ex || '' }); save(); };
 const serie = (skill) => D.mesures.filter(m => m.skill === skill);
-const current = (skill) => { const s = serie(skill).slice(-3).map(m => m.v).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
+const current = (skill) => { const all = serie(skill); if (!all.length) return null; if (all.length < 3) return all[all.length - 1].v; const s = all.slice(-3).map(m => m.v).sort((a, b) => a - b); return s[1]; };
 const curLevel = (skill) => E.level(skill, current(skill));
 const lastBilan = () => D.bilans[D.bilans.length - 1];
 const sexe = () => D.sexe || 'h';
@@ -711,9 +714,10 @@ const ICO = {
   bilan: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   seance: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   gospel: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  evolution: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   accords: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v10M12 4v10M16 4v10M6 14h4M14 14h4"/>'
 };
-const NAV = [['accueil', 'Accueil'], ['bilan', 'Bilan'], ['seance', 'Séance'], ['gospel', 'Gospel'], ['accords', 'Accords']];
+const NAV = [['accueil', 'Accueil'], ['bilan', 'Bilan'], ['seance', 'Séance'], ['gospel', 'Gospel'], ['accords', 'Accords'], ['evolution', 'Progrès']];
 $('nav').innerHTML = NAV.map(([k, l]) => `<a href="#${k}" data-k="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICO[k]}</svg>${l}</a>`).join('');
 function go(v) { location.hash = v; }
 window.go = go;
@@ -722,7 +726,7 @@ function route() {
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + ok));
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.k === ok));
   stopAll(); window.scrollTo(0, 0);
-  ({ accueil: renderHome, bilan: renderBilan, seance: renderSeance, gospel: () => { }, accords: () => { }, methode: renderMethode })[ok]();
+  ({ accueil: renderHome, bilan: renderBilan, seance: renderSeance, gospel: () => { }, accords: () => { }, evolution: renderEvo, methode: renderMethode })[ok](); header();
 }
 addEventListener('hashchange', route);
 
@@ -735,12 +739,14 @@ const MEANING = {
   stab: 'Variation de hauteur sur une note tenue, en cents. Plus le chiffre est bas, plus la note est stable.'
 };
 const fmtV = (k, v) => v === null ? '—' : k === 'tess' ? v + ' ½t' : k === 'just' || k === 'stab' ? '±' + Math.round(v) + ' c' : k === 'tenue' ? String(v).replace('.', ',') + ' s' : Math.round(v) + '';
+function header() {
+  const lv = ['tess', 'just', 'tenue', 'pass', 'stab'].map(curLevel).filter(x => x);
+  $('hlev').textContent = lv.length ? 'Niveau ' + (lv.reduce((a, c) => a + c, 0) / lv.length).toFixed(1).replace('.', ',') + ' / 5' : 'Bilan à faire';
+}
 function renderHome() {
   const b = lastBilan();
   $('startCard').innerHTML = !b ? `<h2>Bienvenue</h2><p>Commencez par le <b>bilan de départ</b> (10 minutes) : il mesure votre tessiture, votre justesse, votre souffle et votre passage grave-aigu, puis construit votre programme.</p><button class="b p" onclick="go('bilan')">Faire mon bilan de départ</button>`
     : `<div class="row" style="justify-content:space-between"><div><h2>Séance du jour</h2><p class="mut">${seanceDone()} exercice(s) faits sur ${EX().length} · priorité : ${priorities().map(k => E.SKILLS[k].nom).join(', ')}</p></div><button class="b p" onclick="go('seance')">Commencer</button></div>`;
-  const lv = ['tess', 'just', 'tenue', 'pass', 'stab'].map(curLevel).filter(x => x);
-  $('hlev').textContent = lv.length ? 'Niveau ' + (lv.reduce((a, c) => a + c, 0) / lv.length).toFixed(1).replace('.', ',') + ' / 5' : 'Bilan à faire';
   $('kpis').innerHTML = Object.keys(E.SKILLS).map(k => {
     const v = current(k), l = E.level(k, v), s = serie(k), first = s.length ? s[0].v : null;
     const ec = v !== null && first !== null && s.length > 1 ? (v - first) : null;
@@ -769,7 +775,7 @@ function showDetail(k) {
    <p class="mut sm">${MEANING[k]}</p>${chart}
    <div class="grid2 w3" style="margin-top:8px">
     <div class="kpi"><div class="l">Départ</div><div class="v">${fmtV(k, first)}</div></div>
-    <div class="kpi"><div class="l">Maintenant (médiane des 3 dernières)</div><div class="v">${fmtV(k, v)}</div></div>
+    <div class="kpi"><div class="l">Maintenant</div><div class="v">${fmtV(k, v)}</div></div>
     <div class="kpi"><div class="l">Meilleure mesure</div><div class="v">${fmtV(k, best)}</div></div></div>
    <p class="sm" style="margin-top:10px"><b>Niveau ${l || '—'} / 5.</b> ${next !== null ? 'Prochain niveau : ' + (sk.better === 'up' ? 'au moins ' : 'moins de ') + fmtV(k, next) + '.' : l === 5 ? 'Niveau maximal du barème atteint.' : ''} Le niveau se calcule sur la médiane de vos 3 dernières mesures, pour éviter qu'un bon ou un mauvais jour fausse le résultat.</p>
    <p class="mut sm">${s.length} mesure(s) · points foncés = bilans, points bleus = séances.</p>`;
@@ -1015,6 +1021,63 @@ function drawProgs() {
     let last = -1; const tick = () => { const k = Math.floor((ctx.currentTime - t0) / st); if (k >= 0 && k < vs.length && k !== last) { last = k; box.innerHTML = `<div class="sm" style="margin-top:8px"><b>${esc(chs[k].fr)}</b> · ${esc(chs[k].in)} · ${vs[k].inv}</div>` + chordKb(vs[k], flat); } if (k < vs.length) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
   });
+}
+
+
+// ---------- Mon évolution ----------
+function lineChart(s, k) {
+  if (!s.length) return '<p class="mut sm">Pas encore de mesure.</p>';
+  const W = 600, H = 150, vs = s.map(m => m.v), lo0 = Math.min(...vs), hi0 = Math.max(...vs), pad = (hi0 - lo0) * 0.25 || Math.max(1, hi0 * 0.2), mn = lo0 - pad, mx = hi0 + pad;
+  const X = (i) => s.length === 1 ? W / 2 : 24 + i * (W - 48) / (s.length - 1), Y = (v) => H - 22 - (v - mn) / (mx - mn) * (H - 40);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><path d="${s.map((m, i) => (i ? 'L' : 'M') + X(i) + ' ' + Y(m.v)).join('')}" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
+   ${s.map((m, i) => `<circle cx="${X(i)}" cy="${Y(m.v)}" r="${m.src === 'bilan' ? 6 : 3.5}" fill="${m.src === 'bilan' ? '#0b2545' : '#1f6feb'}"/>`).join('')}
+   <text x="24" y="${Y(s[0].v) - 10}" font-size="12" font-weight="700" fill="#0b2545">${fmtV(k, s[0].v)}</text><text x="${X(s.length - 1)}" y="${Y(s[s.length - 1].v) - 10}" font-size="12" font-weight="700" text-anchor="end" fill="#0b2545">${fmtV(k, s[s.length - 1].v)}</text>
+   <text x="24" y="${H - 4}" font-size="11" fill="#5b6b7f">${fmtD(s[0].date)}</text><text x="${W - 24}" y="${H - 4}" font-size="11" text-anchor="end" fill="#5b6b7f">${fmtD(s[s.length - 1].date)}</text></svg>`;
+}
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+function evoSentence(k, a, b) {
+  const sk = E.SKILLS[k], d = b - a, good = sk.better === 'up' ? d > 0 : d < 0, r = (x) => String(Math.round(Math.abs(x) * 10) / 10).replace('.', ',');
+  if (!d) return 'Identique au départ.';
+  const txt = { tess: (d > 0 ? '+' : '−') + r(d) + ' demi-ton(s) d\'étendue', just: r(d) + ' cents d\'écart en ' + (d < 0 ? 'moins' : 'plus') + ' : vous chantez ' + (d < 0 ? 'plus juste' : 'moins juste'), tenue: (d > 0 ? '+' : '−') + r(d) + ' s de tenue sur une inspiration', pass: r(d) + ' cassure(s) en ' + (d < 0 ? 'moins' : 'plus'), stab: r(d) + ' cents de variation en ' + (d < 0 ? 'moins : note plus stable' : 'plus : note moins stable') }[k];
+  return `<span style="color:${good ? 'var(--ok)' : 'var(--wa)'};font-weight:600">${good ? 'Progrès' : 'À surveiller'}</span> · ${txt}`;
+}
+function renderEvo() {
+  const all = D.mesures.map(m => m.date).concat(D.bilans.map(b => b.date)).sort();
+  const box = $('evoBox');
+  if (!all.length) { box.innerHTML = `<div class="card"><h2>Mon évolution</h2><p>Aucun résultat enregistré sur ce téléphone pour l'instant. Faites le bilan de départ jusqu'à l'écran « Résultat » : c'est à ce moment qu'il est enregistré.</p><button class="b p" onclick="go('bilan')">Faire mon bilan</button></div>`; return; }
+  const start = all[0], days = daysSince(start), sd = Object.keys(D.seances).filter(d => D.seances[d].length).sort();
+  const inLast = (n) => sd.filter(d => daysSince(d) < n).length, exos = sd.reduce((a, d) => a + D.seances[d].length, 0);
+  const b0 = D.bilans[0], bN = D.bilans[D.bilans.length - 1];
+  const val = (b, k) => k === 'tess' ? b.tess.span : b[k];
+  let html = `<div class="card"><h2>Mon évolution</h2><p class="mut">Du premier jour à aujourd'hui.</p>
+   <div class="grid2 w3" style="margin-top:10px">
+    <div class="kpi"><div class="l">Premier jour</div><div class="v" style="font-size:20px">${fmtD(start)}</div><div class="l">il y a ${days} jour(s)</div></div>
+    <div class="kpi"><div class="l">Séances faites</div><div class="v">${sd.length}</div><div class="l">${exos} exercice(s) au total</div></div>
+    <div class="kpi"><div class="l">Régularité</div><div class="v" style="font-size:20px">${inLast(7)} / 7 j</div><div class="l">${inLast(30)} jour(s) sur les 30 derniers</div></div>
+    <div class="kpi"><div class="l">Bilans réalisés</div><div class="v">${D.bilans.length}</div><div class="l">${bN ? 'dernier le ' + fmtD(bN.date) : '—'}</div></div>
+    <div class="kpi"><div class="l">Prochain bilan</div><div class="v" style="font-size:20px">${bN ? fmtD(addDays(bN.date, 7)) : 'à faire'}</div><div class="l">même heure, même pièce</div></div>
+    <div class="kpi"><div class="l">Mesures enregistrées</div><div class="v">${D.mesures.length}</div><div class="l">bilans et exercices notés</div></div></div></div>`;
+  if (b0) {
+    html += `<div class="card"><h3>Premier bilan et dernier bilan</h3><p class="mut sm">${D.bilans.length > 1 ? fmtD(b0.date) + ' → ' + fmtD(bN.date) : 'Un seul bilan pour l\'instant : la comparaison apparaîtra après le prochain, le ' + fmtD(addDays(b0.date, 7)) + '.'}</p>
+     <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:6px"><tr class="mut sm"><td>Compétence</td><td>Départ</td><td>Dernier</td><td>Niveau</td></tr>
+     ${Object.keys(E.SKILLS).map(k => { const a = val(b0, k), z = val(bN, k); return `<tr style="border-top:1px solid var(--ln)"><td style="padding:8px 0"><b>${E.SKILLS[k].nom}</b>${D.bilans.length > 1 ? '<br><span class="sm">' + evoSentence(k, a, z) + '</span>' : ''}</td><td>${fmtV(k, a)}</td><td>${fmtV(k, z)}</td><td>${E.level(k, a)} → ${E.level(k, z)}</td></tr>`; }).join('')}</table></div>`;
+    const t0 = b0.tess, tN = bN.tess, mk = {}, lo = Math.min(t0.low, tN.low), hi = Math.max(t0.high, tN.high);
+    tN.zones.forEach(z => mk[z.m] = { c: z.m < t0.low || z.m > t0.high ? '#0f9d6e' : z.st === 'stable' ? '#1f6feb' : '#e8a33d' });
+    const mk0 = {}; t0.zones.forEach(z => mk0[z.m] = { c: z.st === 'stable' ? '#1f6feb' : '#e8a33d' });
+    const a = lo - 2 - ((lo - 2) % 12 + 12) % 12, bb = Math.max(a + 35, hi + 2);
+    const gained = []; if (tN.high > t0.high) gained.push('dans l\'aigu jusqu\'à ' + nm(tN.high) + ' (avant ' + nm(t0.high) + ')'); if (tN.low < t0.low) gained.push('dans le grave jusqu\'à ' + nm(tN.low) + ' (avant ' + nm(t0.low) + ')');
+    const fixed = t0.zones.filter(z => z.st !== 'stable' && (tN.zones.find(y => y.m === z.m) || {}).st === 'stable').map(z => nm(z.m));
+    html += `<div class="card"><h3>Votre tessiture, avant et aujourd'hui</h3>
+     <div class="sm mut" style="margin:6px 0 2px">Départ (${fmtD(b0.date)}) : ${nm(t0.low)} – ${nm(t0.high)}</div>${kb(a, bb, mk0, 70)}
+     <div class="sm mut" style="margin:10px 0 2px">Aujourd'hui (${fmtD(bN.date)}) : ${nm(tN.low)} – ${nm(tN.high)}</div>${kb(a, bb, mk, 70)}
+     <div class="row sm" style="gap:14px;margin-top:6px"><span><b style="color:#0f9d6e">■</b> notes gagnées</span><span><b style="color:#1f6feb">■</b> stable</span><span><b style="color:#e8a33d">■</b> fragile</span></div>
+     <p style="margin-top:8px">${D.bilans.length < 2 ? 'Le second clavier se mettra à jour après votre prochain bilan.' : (gained.length ? 'Notes gagnées ' + gained.join(' et ') + '. ' : 'Pas de note gagnée aux extrémités pour l\'instant. ') + (fixed.length ? 'Notes devenues stables : ' + fixed.join(', ') + '.' : '')}</p></div>`;
+  }
+  html += `<div class="card"><h3>Courbes par compétence</h3><p class="mut sm">Gros points foncés : bilans. Petits points bleus : exercices notés en séance.</p>
+   ${Object.keys(E.SKILLS).map(k => `<div style="margin-top:12px"><b>${E.SKILLS[k].nom}</b> <span class="mut sm">(${E.SKILLS[k].better === 'up' ? 'plus haut = mieux' : 'plus bas = mieux'})</span>${lineChart(serie(k), k)}</div>`).join('')}</div>`;
+  const pr = priorities()[0];
+  if (pr) { const l = curLevel(pr), nx = l < 5 ? E.SKILLS[pr].seuils[l - 1] : null; html += `<div class="card"><h3>Objectif suivant</h3><p>Priorité : <b>${E.SKILLS[pr].nom}</b>, niveau ${l} / 5 aujourd'hui (${fmtV(pr, current(pr))}). ${nx !== null ? 'Pour passer au niveau ' + (l + 1) + ' : ' + (E.SKILLS[pr].better === 'up' ? 'au moins ' : 'moins de ') + fmtV(pr, nx) + ', sur 3 mesures.' : 'Niveau maximal atteint.'}</p></div>`; }
+  box.innerHTML = html;
 }
 
 // ---------- Méthode ----------
