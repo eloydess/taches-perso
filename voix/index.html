@@ -1172,7 +1172,7 @@ function drawG() {
     <div class="row" style="margin-top:10px"><button class="b p" data-pl="all">Ma voix + accords</button><button class="b" data-pl="mel">Ma mélodie au piano + accords</button><button class="b" data-pl="piano">Accords seuls</button><button class="b" data-pl="stop">Stop</button></div>
     <div class="row" style="margin-top:6px"><button class="b sm" id="gWav">Télécharger mon enregistrement (pour me l'envoyer)</button></div>
     <p class="mut sm">« Ma mélodie au piano » rejoue au piano les notes que vous avez chantées, telles que l'application les a comprises : c'est le meilleur moyen de vérifier l'analyse.</p>
-    <div class="grid2" style="margin-top:10px"><label class="sm">Volume voix<input type="range" id="vVoix" min="0" max="100" value="${G.volV ?? 90}" oninput="G.volV=this.value"></label><label class="sm">Volume piano<input type="range" id="vPiano" min="0" max="100" value="${G.volP ?? 70}" oninput="G.volP=this.value"></label></div></div>
+    <div class="grid2" style="margin-top:10px"><label class="sm">Volume voix<input type="range" id="vVoix" min="0" max="200" value="${G.volV ?? 120}" oninput="G.volV=this.value"></label><label class="sm">Volume piano<input type="range" id="vPiano" min="0" max="100" value="${G.volP ?? 45}" oninput="G.volP=this.value"></label></div></div>
    <div class="card"><div class="mut sm">Accord en cours</div><h2 id="gNow">${esc(h.chords[0].chord.fr)}</h2><div class="mut sm" id="gNowSub"></div><div id="gKb"></div></div>
    <div class="card"><h3>Grille d'accords</h3><p class="mut sm">Touchez un accord pour le voir sur le clavier et l'entendre. « Autres choix » propose des remplacements.</p>
     <div class="grid2 w3" id="gGrid">${h.chords.map((c, i) => `<button class="kpi" data-i="${i}"><div class="l">${fmtT(c.t0 - h.chords[0].t0)} · ${esc(c.chord.deg)}</div><div class="v" style="font-size:19px">${esc(c.chord.fr)}</div><div class="l">${esc(c.chord.in)}${c.chord.role ? ' · ' + esc(c.chord.role) : ''}</div></button>`).join('')}</div></div>
@@ -1181,7 +1181,7 @@ function drawG() {
   $('gGrid').querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; showChord(i, true); });
   $('gRes').querySelectorAll('[data-pl]').forEach(b => b.onclick = () => playG(b.dataset.pl));
   $('vPiano').oninput = () => { if (G.pg) G.pg.gain.setTargetAtTime($('vPiano').value / 100, ctx.currentTime, 0.03); };
-  $('vVoix').oninput = () => { if (G.vg) G.vg.gain.setTargetAtTime($('vVoix').value / 100 * 1.6, ctx.currentTime, 0.03); };
+  $('vVoix').oninput = () => { if (G.vg) G.vg.gain.setTargetAtTime($('vVoix').value / 100, ctx.currentTime, 0.03); };
   const dl = $('gWav'); if (dl) dl.onclick = () => wavDownload();
   $('gRes').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { $('gKey').value = b.dataset.k; harmon(); });
 }
@@ -1220,8 +1220,10 @@ function playG(mode) {
   const h = G.h, t0 = ctx.currentTime + 0.15, base = mode === 'all' ? 0 : h.chords[0].t0;
   const pg = ctx.createGain(); pg.gain.value = $('vPiano').value / 100; pg.connect(master); G.pg = pg; G.vg = null;
   if (mode === 'all' && G.rec) {
-    const b = ctx.createBuffer(1, G.rec.data.length, G.rec.sr); b.getChannelData(0).set(G.rec.data);
-    const s = ctx.createBufferSource(), vg = ctx.createGain(); vg.gain.value = $('vVoix').value / 100 * 1.6; s.buffer = b; s.connect(vg); vg.connect(ctx.destination); s.start(t0); srcs.push(s); G.vg = vg;
+    const b = ctx.createBuffer(1, G.rec.data.length, G.rec.sr), cd = b.getChannelData(0); cd.set(G.rec.data);
+    // le micro de l'iPhone enregistre souvent très bas : on remet la voix à niveau (crête à 95 %)
+    let pk = 0; for (let i = 0; i < cd.length; i++) { const a = Math.abs(cd[i]); if (a > pk) pk = a; } const nf = pk > 0 ? 0.95 / pk : 1; for (let i = 0; i < cd.length; i++) cd[i] *= nf;
+    const s = ctx.createBufferSource(), vg = ctx.createGain(); vg.gain.value = $('vVoix').value / 100; s.buffer = b; s.connect(vg); vg.connect(ctx.destination); s.start(t0); srcs.push(s); G.vg = vg;
   }
   const pat = $('gPat').value, bd = G.bd;
   h.chords.forEach(c => {
