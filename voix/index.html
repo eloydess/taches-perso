@@ -511,6 +511,50 @@ E.voicing = function (ch, prev) {
 
 </script>
 <script>
+// ---------- Illustrations des gestes et schémas des exercices ----------
+const CAP = {paille: 'paille aux lèvres, joues sans gonfler', eau: 'bulles régulières dans l\'eau', trille: 'lèvres détendues qui vibrent : « brrr »', i: '« i » : bouche étirée, sourire léger', o: '« ol », « ou » : lèvres arrondies', mmm: 'bouche fermée, vibration sur les lèvres', souffle: 'côtes et ventre s\'ouvrent, épaules immobiles', twang: 'son brillant dans le « masque »'};
+const FIG = (() => {
+  const S = (inner, w) => `<svg viewBox="0 0 160 120" style="width:${w || 150}px;height:auto;flex:none" role="img"><rect width="160" height="120" rx="12" fill="#f1f5fb"/><g fill="none" stroke="#0b2545" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`;
+  const head = 'M44 112 C42 96 30 86 31 64 C32 36 56 16 86 18 C110 20 122 38 121 56 L129 70 C130 72 128 74 125 74 L122 75 C123 80 123 85 118 88 L111 90 C107 94 106 100 107 112';
+  const lbl0 = (x, y, t) => `<text x="${x}" y="${y}" font-size="10" font-family="Inter,sans-serif" fill="#13315c" stroke="none" text-anchor="middle">${t}</text>`;
+  return {
+    paille: S(`<path d="${head}"/><path d="M121 79 L152 72" stroke="#1f6feb" stroke-width="5"/><path d="M60 40 q8 -6 16 0" />`),
+    eau: S(`<path d="${head}"/><path d="M121 79 L139 66 L139 98" stroke="#1f6feb" stroke-width="5"/><path d="M126 84 h26 v30 h-26 z"/><path d="M127 96 h24" stroke="#1f6feb"/><circle cx="136" cy="104" r="2"/><circle cx="144" cy="100" r="2.5"/>`),
+    trille: S(`<ellipse cx="80" cy="56" rx="38" ry="16"/><path d="M42 56 q38 10 76 0"/><path d="M30 40 l-8 -6 M30 56 h-10 M30 72 l-8 6 M130 40 l8 -6 M130 56 h10 M130 72 l8 6" stroke="#1f6feb"/>`),
+    i: S(`<path d="M34 56 q46 -14 92 0 q-46 16 -92 0 z"/><path d="M48 56 h64" stroke="#1f6feb"/>`),
+    o: S(`<ellipse cx="80" cy="54" rx="22" ry="26"/><ellipse cx="80" cy="54" rx="11" ry="15" stroke="#1f6feb"/>`),
+    mmm: S(`<path d="M40 58 q40 -10 80 0"/><path d="M40 58 q40 8 80 0"/><path d="M128 44 q10 14 0 28 M138 38 q16 20 0 40" stroke="#1f6feb"/>`),
+    souffle: S(`<path d="M50 22 q30 -8 60 0 M56 22 q-14 30 -10 80 M104 22 q14 30 10 80 M46 102 h68"/><path d="M60 50 q20 8 40 0 M58 64 q22 8 44 0 M57 78 q23 8 46 0" stroke="#9fb3cc"/><path d="M40 66 l-16 0 m6 -6 l-6 6 l6 6 M120 66 l16 0 m-6 -6 l6 6 l-6 6" stroke="#1f6feb"/><path d="M60 14 l-8 -6 M100 14 l8 -6" stroke="#c0392b"/>`),
+    twang: S(`<path d="${head}"/><path d="M120 54 q-6 -20 -30 -22" stroke="#1f6feb" stroke-dasharray="4 4"/><path d="M92 28 l-4 6 l7 1" stroke="#1f6feb"/>`)
+  };
+})();
+
+// schéma de la mélodie : notes (en demi-tons relatifs) ou formes particulières
+function melo(spec, flat) {
+  const W = 320, H = 110, P = 18;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:420px;height:auto;display:block;background:#fff;border:1px solid #dfe6ee;border-radius:12px" role="img">`;
+  const txt = (x, y, t, c) => `<text x="${x}" y="${y}" font-size="10" font-family="Inter,sans-serif" text-anchor="middle" fill="${c || '#5b6b7f'}">${t}</text>`;
+  const arrow = (x, y, up) => `<path d="M${x} ${y} l-5 ${up ? 8 : -8} M${x} ${y} l5 ${up ? 8 : -8}" stroke="#1f6feb" stroke-width="2.4" fill="none"/>`;
+  if (spec.type === 'glide') {
+    const d = spec.dir === 'up' ? `M${P} ${H - 24} C ${W * 0.4} ${H - 24}, ${W * 0.6} 22, ${W - P} 22` : spec.dir === 'down' ? `M${P} 22 C ${W * 0.4} 22, ${W * 0.6} ${H - 24}, ${W - P} ${H - 24}` : `M${P} ${H - 24} C ${W * 0.25} ${H - 24}, ${W * 0.3} 20, ${W / 2} 20 C ${W * 0.7} 20, ${W * 0.75} ${H - 24}, ${W - P} ${H - 24}`;
+    s += `<path d="${d}" fill="none" stroke="#1f6feb" stroke-width="3"/>` + txt(P + 18, H - 8, 'grave') + txt(spec.dir === 'down' ? P + 18 : spec.dir === 'up' ? W - P - 14 : W / 2, 14, 'aigu') + (spec.zone ? `<rect x="${W * 0.42}" y="30" width="${W * 0.16}" height="50" fill="#e8a33d" opacity=".18"/>` + txt(W / 2, 92, 'passage : on allège', '#8a5300') : '');
+    if (spec.dir !== 'up' && spec.dir !== 'down') s += arrow(W - P, H - 24, false);
+    return s + '</svg>';
+  }
+  if (spec.type === 'hold') {
+    const n = spec.notes, bw = (W - 2 * P) / n.length;
+    n.forEach((m, i) => { const y = 30 + (n.length > 1 ? (n.length - 1 - i) * 10 : 20); s += `<rect x="${P + i * bw + 4}" y="${y}" width="${bw - 8}" height="12" rx="6" fill="#1f6feb"/>` + txt(P + i * bw + bw / 2, y + 28, E.noteName(m, flat), '#13315c'); });
+    return s + txt(W / 2, H - 6, spec.note || 'chaque note : le plus longtemps possible, doucement') + '</svg>';
+  }
+  // pattern d'intervalles
+  const iv = spec.iv, mn = Math.min(...iv), mx = Math.max(...iv), st = (W - 2 * P) / (iv.length - 1 || 1);
+  const y = (v) => 18 + (mx - v) / ((mx - mn) || 1) * (H - 48), base = spec.base;
+  if (spec.zone !== undefined) { const zy = y(spec.zone); s += `<rect x="0" y="${zy - 8}" width="${W}" height="16" fill="#e8a33d" opacity=".18"/>` + txt(W - 34, zy - 10, 'zone de passage', '#8a5300'); }
+  s += `<path d="${iv.map((v, i) => (i ? 'L' : 'M') + (P + i * st) + ' ' + y(v)).join('')}" fill="none" stroke="#9fb3cc" stroke-width="2"/>`;
+  iv.forEach((v, i) => { s += `<circle cx="${P + i * st}" cy="${y(v)}" r="7" fill="#0b2545"/>` + (base !== undefined ? txt(P + i * st, H - 12, E.noteName(base + v, flat).replace(/[0-9-]/g, ''), '#13315c') : ''); });
+  if (spec.up) s += `<path d="M${W - 14} 40 v-22" stroke="#1f6feb" stroke-width="2.4"/>` + arrow(W - 14, 18, true) + txt(W - 30, 54, '+½ ton', '#1f6feb');
+  return s + '</svg>';
+}
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -748,25 +792,25 @@ function drawBilan() {
     box.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { D.sexe = b.dataset.s; save(); drawBilan(); });
   }
   if (st === 1) {
-    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Sur le son « ou », faites une sirène : partez de votre note <b>la plus grave</b>, montez lentement jusqu'à la <b>plus aiguë</b> (voix de tête comprise), puis redescendez. Faites-le <b>deux fois</b>, sans forcer.</p><div id="r1"></div><div id="o1"></div>${nav(!!B.r.tess)}</div>`;
+    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Sur le son « ou », faites une sirène : partez de votre note <b>la plus grave</b>, montez lentement jusqu'à la <b>plus aiguë</b> (voix de tête comprise), puis redescendez. Faites-le <b>deux fois</b>, sans forcer.</p>${visu({ fig: ['o'], mel: { type: 'glide', dir: 'siren' } })}<div id="r1"></div><div id="o1"></div>${nav(!!B.r.tess)}</div>`;
     recorder($('r1'), { max: 40, done: (rec, an) => { const R = E.range(an); B.r.tess = R; $('o1').innerHTML = R ? tessOut(R, an) : '<p class="mut">Pas assez de voix détectée. Recommencez plus fort ou plus près.</p>'; $('bNext').disabled = !R; } });
   }
   if (st === 2) {
     const c = B.r.tess ? Math.round((B.r.tess.low + B.r.tess.high) / 2) - 2 : center(), tg = [c, c + 4, c + 7, c + 4, c]; B.tg = tg;
-    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Écoutez les 5 notes, puis chantez-les sur « la », en tenant chaque note environ une seconde.</p>
+    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Écoutez les 5 notes, puis chantez-les sur « la », en tenant chaque note environ une seconde.</p>${visu({ mel: { iv: [0, 4, 7, 4, 0], base: c } })}
      <p class="mut sm">Notes : ${tg.map(nm).join(' · ')}</p><button class="b" id="mod">Écouter le modèle</button><div id="r2" style="margin-top:10px"></div><div id="o2"></div>${nav(!!B.r.just)}</div>`;
     $('mod').onclick = () => playNotes(tg, 0.9);
     recorder($('r2'), { max: 20, done: (rec, an) => { const mt = E.matchTargets(E.segment(an), tg); B.r.just = mt.found >= 3 ? mt : null; $('o2').innerHTML = justOut(mt, an, tg); $('bNext').disabled = !B.r.just; } });
   }
   if (st === 3) {
     const c = B.r.tess ? Math.round((B.r.tess.low + B.r.tess.high) / 2) - 3 : center();
-    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Écoutez la note, inspirez profondément sans lever les épaules, puis tenez un « a » <b>doux et le plus longtemps possible</b>, sur la même note.</p>
+    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Écoutez la note, inspirez profondément sans lever les épaules, puis tenez un « a » <b>doux et le plus longtemps possible</b>, sur la même note.</p>${visu({ fig: ['souffle'], mel: { type: 'hold', notes: [c], note: 'doux, régulier, le plus longtemps possible' } })}
      <p class="mut sm">Note : ${nmi(c)}</p><button class="b" id="mod">Écouter la note</button><div id="r3" style="margin-top:10px"></div><div id="o3"></div>${nav(!!B.r.tenue)}</div>`;
     $('mod').onclick = () => playNotes([c], 2);
     recorder($('r3'), { max: 60, done: (rec, an) => { const s = E.sustain(an); B.r.tenue = s && s.dur > 2 ? s : null; $('o3').innerHTML = s ? susOut(s, an) : '<p class="mut">Pas de note tenue détectée.</p>'; $('bNext').disabled = !B.r.tenue; } });
   }
   if (st === 4) {
-    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Un seul glissando <b>lent</b> (6 à 8 secondes), du grave vers l'aigu, sur « ou ». Gardez une voix douce et laissez-la s'alléger en montant. L'application compte les cassures.</p><div id="r4"></div><div id="o4"></div>${nav(!!B.r.pass)}</div>`;
+    box.innerHTML = head + `<div class="card"><p><b>Consigne.</b> Un seul glissando <b>lent</b> (6 à 8 secondes), du grave vers l'aigu, sur « ou ». Gardez une voix douce et laissez-la s'alléger en montant. L'application compte les cassures.</p>${visu({ fig: ['o'], mel: { type: 'glide', dir: 'up', zone: 1 } })}<div id="r4"></div><div id="o4"></div>${nav(!!B.r.pass)}</div>`;
     recorder($('r4'), { max: 20, done: (rec, an) => { const R = E.range(an); B.r.pass = R ? { n: R.breaks.length, where: R.breaks.map(b => Math.min(b.from, b.to)) } : null; $('o4').innerHTML = R ? passOut(R, an) : '<p class="mut">Pas assez de voix détectée.</p>'; $('bNext').disabled = !B.r.pass; } });
   }
   if (st === 5) {
@@ -823,17 +867,21 @@ function EX() {
   const pas = (lastBilan() && lastBilan().passWhere && lastBilan().passWhere[0]) || (h ? 63 : 70);
   const echo = [[0, 2, 4, 2, 0], [0, 4, 7, 4, 0], [0, 7, 4, 12, 7, 0], [0, 4, 7, 11, 12, 7, 0], [0, 9, 4, 11, 2, 12, 0]][Math.min(4, lj - 1)];
   return [
-    { id: 'paille', t: 'Paille : sirènes douces', sk: null, min: 3, ref: 'Titze (semi-occlusion)', how: 'Paille entre les lèvres, joues sans gonfler. Faites des sirènes du grave vers l\'aigu et retour, voix douce, 10 fois. Variante plus puissante : paille dans un verre d\'eau, en faisant des bulles régulières.', model: () => playNotes([lo, null, hi], 0.9) },
-    { id: 'trilles', t: 'Trilles des lèvres sur 5 notes', sk: null, min: 3, ref: 'Titze (semi-occlusion)', how: 'Lèvres qui vibrent « brrr ». Suivez le piano : Do-Ré-Mi-Fa-Sol-Fa-Mi-Ré-Do, en montant d\'un demi-ton à chaque reprise. Gardez le même effort du grave à l\'aigu.', model: () => seqUp([0, 2, 4, 5, 7, 5, 4, 2, 0], lo, hi - 7, 0.28) },
-    { id: 'vfe1', t: 'Stemple 1 : tenue douce sur « i »', sk: 'tenue', min: 2, ref: 'Stemple, Vocal Function Exercises', how: `Tenez « i » le plus doucement possible, sans souffle dans la voix, le plus longtemps possible, sur ${nmi(h ? 53 : 65)}. Deux fois. L'application mesure la durée et la stabilité.`, model: () => playNotes([h ? 53 : 65], 2), ev: 'sustain' },
-    { id: 'vfe2', t: 'Stemple 2 : glissando montant sur « nol »', sk: 'pass', min: 1, ref: 'Stemple', how: 'Du plus grave au plus aigu, lentement, sur « nol » (ou trille des lèvres). Objectif : aucune cassure. Deux fois.', model: () => playNotes([lo, hi], 1.2), ev: 'breaks' },
-    { id: 'vfe3', t: 'Stemple 3 : glissando descendant sur « nol »', sk: 'pass', min: 1, ref: 'Stemple', how: 'Du plus aigu confortable au plus grave, lentement, sur « nol ». Deux fois.', model: () => playNotes([hi, lo], 1.2), ev: 'breaks' },
-    { id: 'vfe4', t: 'Stemple 4 : cinq notes tenues sur « ol »', sk: 'tenue', min: 3, ref: 'Stemple', how: `Tenez chaque note le plus longtemps possible sur « ol », lèvres arrondies (vibration sur les lèvres) : ${[0, 2, 4, 5, 7].map(i => nm((h ? 48 : 60) + i)).join(', ')}. Écoutez chaque note avant de la chanter.`, model: () => playNotes(pat(h ? 48 : 60, [0, 2, 4, 5, 7]), 1.6), ev: 'five' },
-    { id: 'echo', t: 'Justesse : écho au piano (niveau ' + lj + ')', sk: 'just', min: 2, ref: 'Pratique délibérée : retour immédiat', how: `Écoutez, puis chantez les notes sur « la » : ${pat(c, echo).map(nm).join(' · ')}. L'application mesure l'écart note par note.`, model: () => playNotes(pat(c, echo), 0.8), ev: 'just', tg: pat(c, echo) },
-    { id: 'passage', t: 'Passage M1 / M2 (niveau ' + lp + ')', sk: 'pass', min: 3, ref: 'Mécanismes laryngés (recherche française)', how: `Arpège 1-3-5-8-5-3-1 sur « ou », qui traverse votre zone de passage (${nm(pas)}). Allégez la voix en montant au lieu de pousser ; à partir du niveau 3, gardez un peu de « mordant » (son « nié ») pour une voix mixte.`, model: () => seqUp([0, 4, 7, 12, 7, 4, 0], pas - 10, pas - 4, 0.35), ev: 'breaks' },
-    { id: 'twang', t: 'Timbre et puissance : « nié-nié »', sk: null, min: 2, ref: 'Complete Vocal Technique (son métallique)', how: 'Son brillant et un peu nasal « nié », comme pour imiter un canard, sur 1-2-3-4-5-4-3-2-1. Le son doit être fort sans effort de la gorge. Arrêtez si ça gratte.', model: () => seqUp([0, 2, 4, 5, 7, 5, 4, 2, 0], c - 3, c + 3, 0.3) },
-    { id: 'retour', t: 'Retour au calme : bouche fermée', sk: null, min: 1, ref: 'Titze (semi-occlusion)', how: '« mmm » doux en descendant 5-4-3-2-1, trois fois, puis une minute de paille très douce.', model: () => playNotes(pat(c, [7, 5, 4, 2, 0]), 0.8) }
+    { id: 'paille', fig: ['paille', 'eau'], mel: { type: 'glide', dir: 'siren' }, vids: [{ t: 'Vocal Straw Exercise — Ingo Titze (NCVS)', u: 'https://www.youtube.com/watch?v=WmsJ7h2Tb0o' }, { t: 'Paille dans l\'eau — NCVS', u: 'https://www.youtube.com/watch?v=IFrWyerdYGE' }],  t: 'Paille : sirènes douces', sk: null, min: 3, ref: 'Titze (semi-occlusion)', how: 'Paille entre les lèvres, joues sans gonfler. Faites des sirènes du grave vers l\'aigu et retour, voix douce, 10 fois. Variante plus puissante : paille dans un verre d\'eau, en faisant des bulles régulières.', model: () => playNotes([lo, null, hi], 0.9) },
+    { id: 'trilles', fig: ['trille'], mel: { iv: [0, 2, 4, 5, 7, 5, 4, 2, 0], base: lo, up: 1 }, vids: [{ t: 'Exercices en semi-occlusion — Michigan Medicine', u: 'https://careguides-videos.med.umich.edu/media/t/1_16pesg1x' }],  t: 'Trilles des lèvres sur 5 notes', sk: null, min: 3, ref: 'Titze (semi-occlusion)', how: 'Lèvres qui vibrent « brrr ». Suivez le piano : Do-Ré-Mi-Fa-Sol-Fa-Mi-Ré-Do, en montant d\'un demi-ton à chaque reprise. Gardez le même effort du grave à l\'aigu.', model: () => seqUp([0, 2, 4, 5, 7, 5, 4, 2, 0], lo, hi - 7, 0.28) },
+    { id: 'vfe1', fig: ['i', 'souffle'], mel: { type: 'hold', notes: [h ? 53 : 65], note: 'le plus doucement et le plus longtemps possible' }, vids: [{ t: 'Démonstration par Joseph Stemple (extrait, Plural Publishing)', u: 'https://www.pluralpublishing.com/publications/vocal-function-exercises' }],  t: 'Stemple 1 : tenue douce sur « i »', sk: 'tenue', min: 2, ref: 'Stemple, Vocal Function Exercises', how: `Tenez « i » le plus doucement possible, sans souffle dans la voix, le plus longtemps possible, sur ${nmi(h ? 53 : 65)}. Deux fois. L'application mesure la durée et la stabilité.`, model: () => playNotes([h ? 53 : 65], 2), ev: 'sustain' },
+    { id: 'vfe2', fig: ['o'], mel: { type: 'glide', dir: 'up' }, vids: [{ t: 'Démonstration par Joseph Stemple (extrait, Plural Publishing)', u: 'https://www.pluralpublishing.com/publications/vocal-function-exercises' }],  t: 'Stemple 2 : glissando montant sur « nol »', sk: 'pass', min: 1, ref: 'Stemple', how: 'Du plus grave au plus aigu, lentement, sur « nol » (ou trille des lèvres). Objectif : aucune cassure. Deux fois.', model: () => playNotes([lo, hi], 1.2), ev: 'breaks' },
+    { id: 'vfe3', fig: ['o'], mel: { type: 'glide', dir: 'down' }, vids: [{ t: 'Démonstration par Joseph Stemple (extrait, Plural Publishing)', u: 'https://www.pluralpublishing.com/publications/vocal-function-exercises' }],  t: 'Stemple 3 : glissando descendant sur « nol »', sk: 'pass', min: 1, ref: 'Stemple', how: 'Du plus aigu confortable au plus grave, lentement, sur « nol ». Deux fois.', model: () => playNotes([hi, lo], 1.2), ev: 'breaks' },
+    { id: 'vfe4', fig: ['o', 'souffle'], mel: { type: 'hold', notes: pat(h ? 48 : 60, [0, 2, 4, 5, 7]) }, vids: [{ t: 'Démonstration par Joseph Stemple (extrait, Plural Publishing)', u: 'https://www.pluralpublishing.com/publications/vocal-function-exercises' }],  t: 'Stemple 4 : cinq notes tenues sur « ol »', sk: 'tenue', min: 3, ref: 'Stemple', how: `Tenez chaque note le plus longtemps possible sur « ol », lèvres arrondies (vibration sur les lèvres) : ${[0, 2, 4, 5, 7].map(i => nm((h ? 48 : 60) + i)).join(', ')}. Écoutez chaque note avant de la chanter.`, model: () => playNotes(pat(h ? 48 : 60, [0, 2, 4, 5, 7]), 1.6), ev: 'five' },
+    { id: 'echo', fig: ['souffle'], mel: { iv: echo, base: c },  t: 'Justesse : écho au piano (niveau ' + lj + ')', sk: 'just', min: 2, ref: 'Pratique délibérée : retour immédiat', how: `Écoutez, puis chantez les notes sur « la » : ${pat(c, echo).map(nm).join(' · ')}. L'application mesure l'écart note par note.`, model: () => playNotes(pat(c, echo), 0.8), ev: 'just', tg: pat(c, echo) },
+    { id: 'passage', fig: ['o'], mel: { iv: [0, 4, 7, 12, 7, 4, 0], base: pas - 7, zone: 7 },  t: 'Passage M1 / M2 (niveau ' + lp + ')', sk: 'pass', min: 3, ref: 'Mécanismes laryngés (recherche française)', how: `Arpège 1-3-5-8-5-3-1 sur « ou », qui traverse votre zone de passage (${nm(pas)}). Allégez la voix en montant au lieu de pousser ; à partir du niveau 3, gardez un peu de « mordant » (son « nié ») pour une voix mixte.`, model: () => seqUp([0, 4, 7, 12, 7, 4, 0], pas - 10, pas - 4, 0.35), ev: 'breaks' },
+    { id: 'twang', fig: ['twang'], mel: { iv: [0, 2, 4, 5, 7, 5, 4, 2, 0], base: c - 3, up: 1 },  t: 'Timbre et puissance : « nié-nié »', sk: null, min: 2, ref: 'Complete Vocal Technique (son métallique)', how: 'Son brillant et un peu nasal « nié », comme pour imiter un canard, sur 1-2-3-4-5-4-3-2-1. Le son doit être fort sans effort de la gorge. Arrêtez si ça gratte.', model: () => seqUp([0, 2, 4, 5, 7, 5, 4, 2, 0], c - 3, c + 3, 0.3) },
+    { id: 'retour', fig: ['mmm', 'paille'], mel: { iv: [7, 5, 4, 2, 0], base: c }, vids: [{ t: 'Exercices en semi-occlusion — Michigan Medicine', u: 'https://careguides-videos.med.umich.edu/media/t/1_16pesg1x' }],  t: 'Retour au calme : bouche fermée', sk: null, min: 1, ref: 'Titze (semi-occlusion)', how: '« mmm » doux en descendant 5-4-3-2-1, trois fois, puis une minute de paille très douce.', model: () => playNotes(pat(c, [7, 5, 4, 2, 0]), 0.8) }
   ];
+}
+
+function visu(e) {
+  return `<div class="row" style="align-items:flex-start;margin:8px 0 12px">${(e.fig || []).map(f => `<figure style="margin:0;width:150px">${FIG[f]}<figcaption class="sm mut" style="margin-top:4px;line-height:1.3">${CAP[f] || ''}</figcaption></figure>`).join('')}</div>${e.mel ? '<div class="sm mut" style="margin-bottom:4px">Ce que vous chantez</div>' + melo(e.mel) : ''}${e.vids ? `<div style="margin:10px 0"><div class="sm mut">Vidéo de démonstration (en anglais), source vérifiée</div>${e.vids.map(v => `<a class="sm" style="display:block;padding:6px 0;font-weight:600" href="${v.u}" target="_blank" rel="noopener">${esc(v.t)}</a>`).join('')}</div>` : ''}`;
 }
 function seqUp(p, a, b, st) { ac(); stopAll(); let t = ctx.currentTime + 0.1; for (let r = a; r <= b; r++) { chordAt({ lh: [r - 12], rh: [r, r + 4, r + 7] }, t, st, 0.06); p.forEach(i => { tone(r + i, t, st * 0.9, 0.18); t += st; }); t += st * 1.5; } }
 function priorities() { return ['just', 'tenue', 'pass', 'stab', 'tess'].filter(k => current(k) !== null).sort((p, q) => curLevel(p) - curLevel(q)).slice(0, 2); }
@@ -844,7 +892,7 @@ function renderSeance() {
   $('seanceProg').textContent = done.length + ' / ' + list.length;
   $('seanceBar').style.width = (done.length / list.length * 100) + '%';
   $('exList').innerHTML = list.map((e, i) => `<div class="card" id="ex-${e.id}"><div class="row" style="justify-content:space-between"><div><div class="mut sm">${i + 1}. ${e.min} min · ${esc(e.ref)}</div><h3>${esc(e.t)}</h3></div>${e.sk && pr.includes(e.sk) ? '<span class="tag pr">Priorité</span>' : ''}${done.includes(e.id) ? '<span class="tag" style="background:#e3f5ee;color:#0b6b4b">Fait</span>' : ''}</div>
-   <p>${esc(e.how)}</p><div class="row"><button class="b" data-m="${e.id}">Écouter le modèle</button>${e.ev ? `<button class="b" data-r="${e.id}">Enregistrer et noter</button>` : ''}<button class="b ${done.includes(e.id) ? '' : 'p'}" data-d="${e.id}">${done.includes(e.id) ? 'Refait' : 'Fait'}</button></div>
+   <p>${esc(e.how)}</p>${visu(e)}<div class="row"><button class="b" data-m="${e.id}">Écouter le modèle</button>${e.ev ? `<button class="b" data-r="${e.id}">Enregistrer et noter</button>` : ''}<button class="b ${done.includes(e.id) ? '' : 'p'}" data-d="${e.id}">${done.includes(e.id) ? 'Refait' : 'Fait'}</button></div>
    <div data-box="${e.id}"></div>
    <details style="margin-top:8px"><summary class="mut sm">Commentaire</summary><textarea id="cm-${e.id}" rows="2" style="width:100%;font:inherit;font-size:16px;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-top:6px" placeholder="Sensation, difficulté…">${esc(D.notes[e.id] || '')}</textarea></details></div>`).join('');
   list.forEach(e => {
