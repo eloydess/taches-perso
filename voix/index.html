@@ -460,16 +460,37 @@ E.tuning = function (notes) {
   notes.forEach(n => { const w = n.t1 - n.t0; if (w < 0.15) return; const a = 2 * Math.PI * (n.exact - Math.round(n.exact)); x += w * Math.cos(a); y += w * Math.sin(a); });
   return (x || y) ? Math.atan2(y, x) / (2 * Math.PI) : 0; // en demi-tons, entre -0,5 et 0,5
 };
+
+// dérive d'intonation : un chanteur a cappella glisse souvent de plusieurs dizaines de cents au fil du chant
+// (Mauch, Frieler & Dixon, « Intonation in unaccompanied singing : accuracy, drift… »). On corrige donc localement.
+E.tuningCurve = function (notes, half) {
+  half = half || 5; const ns = notes.filter(n => n.t1 - n.t0 >= 0.15);
+  const at = (t) => { let x = 0, y = 0, base = null; ns.forEach(n => { const c = (n.t0 + n.t1) / 2, d = Math.abs(c - t); if (d > half) return; const w = (n.t1 - n.t0) * (1 - d / half * 0.7), a = 2 * Math.PI * (n.exact - Math.round(n.exact)); x += w * Math.cos(a); y += w * Math.sin(a); }); return (x || y) ? Math.atan2(y, x) / (2 * Math.PI) : 0; };
+  // échantillonnage toutes les secondes puis lissage, en déroulant les sauts de ±1/2 ton
+  const end = ns.length ? ns[ns.length - 1].t1 : 0, pts = []; let prev = null;
+  for (let t = 0; t <= end + 1; t += 1) { let v = at(t); if (prev !== null) { while (v - prev > 0.5) v -= 1; while (prev - v > 0.5) v += 1; } pts.push(v); prev = v; }
+  return (t) => { const i = Math.max(0, Math.min(pts.length - 1, t)), a = Math.floor(i), b = Math.min(pts.length - 1, a + 1), f = i - a; return pts.length ? pts[a] * (1 - f) + pts[b] * f : 0; };
+};
 E.clean = function (notes, off) {
   const out = [];
-  notes.map(n => { const ex = n.exact - off, m = Math.round(ex); return { ...n, exact: ex, midi: m, cents: (ex - m) * 100 }; })
+  notes.map(n => { const ex = n.exact - (typeof off === 'function' ? off((n.t0 + n.t1) / 2) : off), m = Math.round(ex); return { ...n, exact: ex, midi: m, cents: (ex - m) * 100 }; })
     .forEach(n => {
       const p = out[out.length - 1];
       if (p && p.midi === n.midi && n.t0 - p.t1 < 0.15) { p.t1 = n.t1; return; }
       out.push(n);
     });
   // notes trop brèves (glissements entre deux notes) : absorbées si entourées
-  return out.filter((n, i) => n.t1 - n.t0 >= 0.11 || (i === 0 || i === out.length - 1));
+  // les attaques en glissé (« scoops ») donnent des notes très brèves juste sous la vraie note : on les fond dans la suivante
+  const res = [];
+  out.forEach((n, i) => {
+    const nx = out[i + 1];
+    if (n.t1 - n.t0 < 0.16 && nx && nx.t0 - n.t1 < 0.08 && Math.abs(nx.midi - n.midi) <= 2) { nx.t0 = n.t0; return; }
+    if (n.t1 - n.t0 < 0.11) return;
+    const p = res[res.length - 1];
+    if (p && p.midi === n.midi && n.t0 - p.t1 < 0.15) { p.t1 = n.t1; return; }
+    res.push(n);
+  });
+  return res;
 };
 E.tempo = function (notes) {
   const ons = notes.filter(n => n.t1 - n.t0 >= 0.12).map(n => n.t0);
@@ -569,7 +590,8 @@ E.segments = function (an, notes, o) {
   const seg = [];
   for (let k = 0; k + 1 < bnd.length; k++) {
     const a = bnd[k], b = bnd[k + 1], h = new Array(12).fill(0);
-    an.frames.forEach(f => { if (!f.m || f.m > 88 || f.t < a || f.t >= b) return; const pc = ((Math.round(f.m - (o.off || 0)) % 12) + 12) % 12; h[pc] += an.dt * (f.t < a + 0.2 * (b - a) ? 1.5 : 1); });
+    // observation par mesure : durée de chaque note nettoyée (hauteur médiane, dérive corrigée), le vibrato ne crée plus de fausses notes
+    notes.forEach(n => { const ov = Math.min(b, n.t1) - Math.max(a, n.t0); if (ov <= 0.02) return; const pc = ((n.midi % 12) + 12) % 12, len = n.t1 - n.t0; h[pc] += ov * (len >= 0.3 ? 1 : 0.6) * (n.t0 >= a - 0.08 && n.t0 < a + 0.2 * (b - a) ? 1.5 : 1); });
     seg.push({ a, b, h });
   }
   return seg;
@@ -580,8 +602,8 @@ E.hmm = function (seg, key, gospel, lastPc) {
   const N = voc.length, em = voc.map(c => E.emission(c, key.tonic, key.minor));
   const T = voc.map(a => { const r = voc.map(b => Math.exp(1.4 * E.trans(a, b, true))), z = r.reduce((x, y) => x + y, 0); return r.map(x => Math.log(x / z)); });
   const Te = voc.map(a => { const r = voc.map(b => Math.exp(1.4 * E.trans(a, b, false))), z = r.reduce((x, y) => x + y, 0); return r.map(x => Math.log(x / z)); });
-  const prior = voc.map(c => Math.log(Math.exp(2 * (E.PRIOR[c.deg] || 0)) * (c.kind ? 0.6 : 1)));
-  const obs = seg.map(s => { const tot = s.h.reduce((a, b) => a + b, 0) || 1; return voc.map((c, j) => s.h.reduce((acc, w, pc) => acc + (w / tot) * 4 * em[j][pc], 0)); });
+  const prior = voc.map(c => Math.log(Math.exp(2 * (E.PRIOR[c.deg] || 0)) * (c.kind ? 0.6 : 1))), kindPen = voc.map(c => c.kind ? -0.7 : 0);
+  const obs = seg.map(s => { const tot = s.h.reduce((a, b) => a + b, 0) || 1; return voc.map((c, j) => s.h.reduce((acc, w, pc) => acc + (w / tot) * 4 * em[j][pc], 0) + kindPen[j]); });
   const empty = seg.map(s => s.h.reduce((a, b) => a + b, 0) < 0.05);
   let sc = voc.map((c, j) => prior[j] + obs[0][j] + (c.deg === 'I' || c.deg === 'i' ? 1.0 : 0)); const bp = [];
   for (let k = 1; k < seg.length; k++) {
@@ -1115,7 +1137,8 @@ recorder($('gRec'), { max: 120,
   start: (tCap) => { G.origin = null; if ($('gMetro').value === '1') metroStart(tCap); },
   stop: () => metroStop(),
   done: (rec, an) => {
-    G.rec = rec; G.an = an; const raw = E.segment(an); G.off = E.tuning(raw); G.notes = E.clean(raw, G.off);
+    G.rec = rec; G.an = an; const raw = E.segment(an); G.off = E.tuningCurve(raw); G.notes = E.clean(raw, G.off);
+    { const end = raw.length ? raw[raw.length - 1].t1 : 0, vs = []; for (let x = 0; x <= end; x += 1) vs.push(G.off(x) * 100); G.offMean = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : 0; G.drift = vs.length ? Math.max(...vs) - Math.min(...vs) : 0; }
     G.metro = G.origin !== null && G.origin !== undefined;
     if (!G.metro) { const b = E.tempo(G.notes); $('gBpm').value = b; $('gBpmV').textContent = b; }
     harmon();
@@ -1143,7 +1166,7 @@ function drawG() {
     <div class="grid2 w3" style="margin:8px 0">
       <div class="kpi"><div class="l">Notes chantées</div><div class="v">${G.notes.length}</div><div class="l">${fmtT(G.notes[G.notes.length - 1].t1 - G.notes[0].t0)} de chant</div></div>
       <div class="kpi"><div class="l">Tempo</div><div class="v">${Math.round(60 / G.bd)}</div><div class="l">${G.metro ? 'métronome, mesures de ' + G.bar + ' temps' : 'estimé sur votre chant (sans métronome)'}</div></div>
-      <div class="kpi"><div class="l">Justesse globale</div><div class="v">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'juste' : (G.off > 0 ? '+' : '−') + Math.abs(Math.round(G.off * 100)) + ' c'}</div><div class="l">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'accord global correct' : 'vous chantez un peu ' + (G.off > 0 ? 'haut' : 'bas') + ' : corrigé pour l\'analyse'}</div></div></div>
+      <div class="kpi"><div class="l">Justesse d'ensemble</div><div class="v">${Math.round(G.drift || 0) < 25 ? 'stable' : Math.round(G.drift) + ' c'}</div><div class="l">${Math.round(G.drift || 0) < 25 ? 'votre accord reste stable' : 'votre voix glisse de ' + Math.round(G.drift) + ' cents au fil du chant (' + (G.offMean > 0 ? 'un peu haut' : 'un peu bas') + ' en moyenne) : corrigé moment par moment'}</div></div></div>
     <p class="mut sm">Votre mélodie : ${G.notes.slice(0, 30).map(n => shortN(n.midi, flat)).join(' ')}${G.notes.length > 30 ? '…' : ''}</p>
     ${roll(h)}
     <div class="row" style="margin-top:10px"><button class="b p" data-pl="all">Ma voix + accords</button><button class="b" data-pl="mel">Ma mélodie au piano + accords</button><button class="b" data-pl="piano">Accords seuls</button><button class="b" data-pl="stop">Stop</button></div>
@@ -1169,7 +1192,7 @@ function roll(h) {
   const x = (t) => (t - t0) / T * W, y = (m) => 8 + (hi - m) / (hi - lo) * (H - CH - 24);
   let s = `<div id="gRollBox" style="overflow-x:auto;border:1px solid var(--ln);border-radius:12px;background:#fff"><svg id="gRoll" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">`;
   for (let m = lo; m <= hi; m++) { s += `<line x1="0" x2="${W}" y1="${y(m)}" y2="${y(m)}" stroke="${m % 12 === h.key.tonic ? '#c9d3df' : '#f0f3f7'}"/>`; if (m % 12 === h.key.tonic) s += `<text x="3" y="${y(m) - 2}" font-size="10" fill="#5b6b7f">${E.noteName(m, h.flat)}</text>`; }
-  if (G.an) { let p = '', pf = 0; G.an.frames.forEach(f => { if (!f.m || f.t < t0 - 0.1) { pf = 0; return; } p += (pf ? 'L' : 'M') + x(f.t).toFixed(1) + ' ' + y(f.m - (G.off || 0)).toFixed(1); pf = 1; }); s += `<path d="${p}" fill="none" stroke="#9fc0f5" stroke-width="1.5"/>`; }
+  if (G.an) { let p = '', pf = 0; G.an.frames.forEach(f => { if (!f.m || f.t < t0 - 0.1) { pf = 0; return; } p += (pf ? 'L' : 'M') + x(f.t).toFixed(1) + ' ' + y(f.m - (typeof G.off === 'function' ? G.off(f.t) : 0)).toFixed(1); pf = 1; }); s += `<path d="${p}" fill="none" stroke="#9fc0f5" stroke-width="1.5"/>`; }
   ns.forEach(n => s += `<rect x="${x(n.t0)}" y="${y(n.midi) - 4}" width="${Math.max(3, x(n.t1) - x(n.t0))}" height="8" rx="4" fill="#0b2545"/>`);
   h.chords.forEach((c, i) => s += `<rect x="${x(c.t0) + 1}" y="${H - CH - 8}" width="${Math.max(4, x(c.t1) - x(c.t0) - 2)}" height="${CH}" rx="6" fill="${i % 2 ? '#e3ecfb' : '#d3e2fb'}"/><text x="${x(c.t0) + 6}" y="${H - CH + 14}" font-size="12" font-weight="700" fill="#0b2545">${esc(c.chord.in)}</text><text x="${x(c.t0) + 6}" y="${H - CH + 2}" font-size="9" fill="#5b6b7f">${esc(c.chord.deg)}</text>`);
   return s + `<line id="gHead" x1="0" x2="0" y1="0" y2="${H}" stroke="#c0392b" stroke-width="2" opacity="0"/></svg></div><div class="row sm mut" style="gap:14px;margin-top:4px"><span><b style="color:#0b2545">▬</b> vos notes</span><span><b style="color:#9fc0f5">▬</b> votre voix réelle</span><span><b style="color:#1f6feb">■</b> accords placés</span></div>`;
