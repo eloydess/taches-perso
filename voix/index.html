@@ -91,14 +91,18 @@ nav a svg{width:24px;height:24px}nav a.on{color:var(--nv)}
   <div class="card">
     <h2>Chantez, j'ajoute le piano</h2>
     <p class="mut">Chantez une mélodie (8 à 40 secondes). L'application trouve vos notes et la tonalité, choisit les accords, puis rejoue votre voix avec le piano.</p>
+    <ol class="sm" style="padding-left:18px;margin:8px 0">
+      <li>Touchez « Enregistrer » et chantez librement, sans accompagnement.</li>
+      <li>Touchez « Arrêter » : l'application analyse tout le chant (vos notes, votre justesse globale, le tempo, la tonalité).</li>
+      <li>Ensuite seulement, elle place les accords aux moments où vos notes commencent, et vous pouvez réécouter.</li></ol>
     <div id="gRec"></div>
-    <div class="row" style="margin-top:8px"><button class="b" id="gDemo">Essayer avec une mélodie exemple</button></div>
   </div>
   <div class="card" id="gOpts">
     <div class="grid2">
       <label class="sm">Style<br><select id="gStyle"><option value="gospel">Gospel (accords enrichis)</option><option value="simple">Simple (accords de base)</option></select></label>
       <label class="sm">Tonalité<br><select id="gKey"></select></label>
-      <label class="sm">Tempo : <b id="gBpmV">76</b> battements/min<br><input type="range" id="gBpm" min="50" max="150" value="76"></label>
+      <label class="sm">Tempo<br><select id="gTempoMode"><option value="auto">Automatique (détecté)</option><option value="man">Manuel</option></select></label>
+      <label class="sm">Tempo : <b id="gBpmV">—</b> battements/min<br><input type="range" id="gBpm" min="50" max="150" value="76" disabled></label>
       <label class="sm">Un accord tous les<br><select id="gBeats"><option value="2">2 temps</option><option value="4" selected>4 temps</option><option value="1">1 temps</option></select></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="b" id="gTap">Taper le tempo</button><span class="mut sm" id="gTapInfo">Touchez 4 fois en rythme pour régler le tempo</span></div>
@@ -443,6 +447,42 @@ E.trans = function (a, b, hasMel) {
   return s;
 };
 
+
+// ---- Préparation du chant : justesse globale, nettoyage, tempo ----
+// décalage d'accord global (moyenne circulaire des écarts en cents)
+E.tuning = function (notes) {
+  let x = 0, y = 0;
+  notes.forEach(n => { const w = n.t1 - n.t0; if (w < 0.15) return; const a = 2 * Math.PI * (n.exact - Math.round(n.exact)); x += w * Math.cos(a); y += w * Math.sin(a); });
+  return (x || y) ? Math.atan2(y, x) / (2 * Math.PI) : 0; // en demi-tons, entre -0,5 et 0,5
+};
+E.clean = function (notes, off) {
+  const out = [];
+  notes.map(n => { const ex = n.exact - off, m = Math.round(ex); return { ...n, exact: ex, midi: m, cents: (ex - m) * 100 }; })
+    .forEach(n => {
+      const p = out[out.length - 1];
+      if (p && p.midi === n.midi && n.t0 - p.t1 < 0.15) { p.t1 = n.t1; return; }
+      out.push(n);
+    });
+  // notes trop brèves (glissements entre deux notes) : absorbées si entourées
+  return out.filter((n, i) => n.t1 - n.t0 >= 0.11 || (i === 0 || i === out.length - 1));
+};
+E.tempo = function (notes) {
+  const ons = notes.filter(n => n.t1 - n.t0 >= 0.12).map(n => n.t0);
+  if (ons.length < 4) return 76;
+  let best = 76, bs = -1;
+  for (let bpm = 50; bpm <= 140; bpm++) {
+    const p = 60 / bpm; let sc = 0;
+    for (let ph = 0; ph < 4; ph++) {
+      const t0 = ons[0] + ph * p / 8; let s2 = 0;
+      ons.forEach(t => { const b = (t - t0) / p * 2, d = Math.abs(b - Math.round(b)) / 2; s2 += Math.exp(-((d / 0.06) ** 2)); });
+      if (s2 > sc) sc = s2;
+    }
+    sc = sc / ons.length - 0.15 * Math.abs(Math.log2(bpm / 80));
+    if (sc > bs) { bs = sc; best = bpm; }
+  }
+  return best;
+};
+
 // ---- Harmonisation par programmation dynamique ----
 E.harmonize = function (notes, o) {
   if (!notes.length) return null;
@@ -450,15 +490,23 @@ E.harmonize = function (notes, o) {
   const voc = E.VOCAB[(key.minor ? 'min' : 'maj') + (gospel ? 'G' : 'S')].map(v => E.mkChord(key.tonic, v, flat));
   const win = o.beats * 60 / o.bpm, start = notes[0].t0, end = notes[notes.length - 1].t1;
   const nW = Math.max(1, Math.ceil((end - start) / win - 0.15)), W = [];
+  // frontières calées sur les attaques de notes les plus proches (le chant n'est jamais métronomique)
+  const ons = notes.filter(n => n.t1 - n.t0 >= 0.12).map(n => n.t0), bnd = [start];
+  for (let k = 1; k < nW; k++) {
+    const g = start + k * win; let best = g, bd = 0.35 * win;
+    ons.forEach(t => { const d = Math.abs(t - g); if (d < bd && t > bnd[bnd.length - 1] + 0.4 * win) { bd = d; best = t; } });
+    bnd.push(Math.max(best, bnd[bnd.length - 1] + 0.3 * win));
+  }
+  bnd.push(Math.max(end, bnd[bnd.length - 1] + 0.3 * win));
   for (let k = 0; k < nW; k++) {
-    const a = start + k * win, b = a + win, mel = [];
+    const a = bnd[k], b = bnd[k + 1], mel = [];
     notes.forEach(n => {
       const ov = Math.min(b, n.t1) - Math.max(a, n.t0);
-      if (ov > 0.03) mel.push([((n.midi % 12) + 12) % 12, ov * (n.t0 >= a && n.t0 < a + win * 0.3 ? 1.4 : 1)]);
+      if (ov > 0.03) mel.push([((n.midi % 12) + 12) % 12, ov * (n.t0 >= a - 0.05 && n.t0 < a + (b - a) * 0.3 ? 1.5 : 1)]);
     });
     W.push({ a, b, mel });
   }
-  const F = W.map(w => voc.map(c => E.fit(c, w.mel, gospel) + (E.PRIOR[c.deg] || 0) - (c.kind ? 0.05 : 0)));
+  const F = W.map(w => voc.map(c => E.fit(c, w.mel, gospel) + (E.PRIOR[c.deg] || 0) - (c.kind ? 0.2 : 0)));
   const N = voc.length, sc = [], bp = [];
   sc[0] = F[0].map((f, i) => f + (voc[i].deg === 'I' || voc[i].deg === 'i' ? 0.4 : 0));
   for (let k = 1; k < nW; k++) {
@@ -469,7 +517,7 @@ E.harmonize = function (notes, o) {
       sc[k][j] = best + F[k][j]; bp[k][j] = bi;
     }
   }
-  const last = sc[nW - 1].map((v, i) => v + (voc[i].deg === 'I' || voc[i].deg === 'i' ? 0.5 : 0) - (voc[i].kind ? 0.8 : 0));
+  const lastPc = ((notes[notes.length - 1].midi % 12) + 12) % 12, last = sc[nW - 1].map((v, i) => v + (voc[i].deg === 'I' || voc[i].deg === 'i' ? (lastPc === key.tonic ? 1.2 : 0.5) : 0) - (voc[i].kind ? 0.8 : 0));
   let j = last.indexOf(Math.max(...last)); const path = [j];
   for (let k = nW - 1; k > 0; k--) { j = bp[k][j]; path.unshift(j); }
   const out = W.map((w, k) => {
@@ -929,18 +977,17 @@ function evalEx(e, an, out) {
 let G = { notes: null, rec: null, h: null };
 const keyOpts = () => '<option value="auto">Détection automatique</option>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap(t => [[t, 0], [t, 1]]).map(([t, mi]) => `<option value="${t}-${mi}">${E.keyName({ tonic: t, minor: !!mi })}</option>`).join('');
 $('gKey').innerHTML = keyOpts();
-recorder($('gRec'), { max: 60, done: (rec, an) => { G.rec = rec; G.notes = E.segment(an); G.an = an; harmon(); } });
-$('gDemo').onclick = () => {
-  // mélodie originale d'exemple en Fa majeur
-  const mel = [[60, .5], [65, 1], [67, .5], [69, 1], [67, .5], [65, .5], [62, 1], [60, 1], [65, .5], [69, .5], [72, 1], [70, .5], [69, .5], [67, 2], [69, .5], [70, .5], [72, 1], [69, .5], [65, .5], [67, 1], [65, 2]];
-  let t = 0; G.notes = mel.map(([m, d]) => { const n = { t0: t, t1: t + d * 0.92 * 60 / 76 * 1, midi: m, exact: m, cents: 0, sd: 0 }; t += d * 60 / 76; return n; });
-  G.rec = null; $('gBpm').value = 76; $('gBpmV').textContent = 76; harmon();
-};
+recorder($('gRec'), { max: 90, done: (rec, an) => {
+  G.rec = rec; G.an = an; const raw = E.segment(an); G.off = E.tuning(raw); G.notes = E.clean(raw, G.off); G.bpmAuto = E.tempo(G.notes);
+  if ($('gTempoMode').value === 'auto') { $('gBpm').value = G.bpmAuto; $('gBpmV').textContent = G.bpmAuto; }
+  harmon();
+} });
+$('gTempoMode').onchange = () => { const man = $('gTempoMode').value === 'man'; $('gBpm').disabled = !man; if (!man && G.bpmAuto) { $('gBpm').value = G.bpmAuto; $('gBpmV').textContent = G.bpmAuto; } harmon(); };
 ['gStyle', 'gKey', 'gBeats'].forEach(id => $(id).onchange = harmon);
 $('gBpm').oninput = () => { $('gBpmV').textContent = $('gBpm').value; };
 $('gBpm').onchange = harmon;
 let taps = [];
-$('gTap').onclick = () => { const n = performance.now(); taps = taps.filter(t => n - t < 3000); taps.push(n); if (taps.length >= 4) { const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1), b = Math.round(60000 / d); if (b >= 50 && b <= 150) { $('gBpm').value = b; $('gBpmV').textContent = b; $('gTapInfo').textContent = 'Tempo réglé : ' + b; harmon(); } } else $('gTapInfo').textContent = 'Encore ' + (4 - taps.length) + ' fois…'; };
+$('gTap').onclick = () => { const n = performance.now(); taps = taps.filter(t => n - t < 3000); taps.push(n); if (taps.length >= 4) { const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1), b = Math.round(60000 / d); if (b >= 50 && b <= 150) { $('gTempoMode').value = 'man'; $('gBpm').disabled = false; $('gBpm').value = b; $('gBpmV').textContent = b; $('gTapInfo').textContent = 'Tempo réglé : ' + b; harmon(); } } else $('gTapInfo').textContent = 'Encore ' + (4 - taps.length) + ' fois…'; };
 function harmon() {
   if (!G.notes || !G.notes.length) { if (G.rec) $('gRes').innerHTML = '<div class="card"><p class="mut">Aucune note détectée : chantez plus fort ou plus près.</p></div>'; return; }
   const kv = $('gKey').value, key = kv === 'auto' ? null : { tonic: +kv.split('-')[0], minor: kv.split('-')[1] === '1' };
@@ -952,8 +999,14 @@ function drawG() {
   h.chords.forEach(c => { c.v = E.voicing(c.chord, prev); prev = c.v.rh; });
   const uniq = []; h.chords.forEach(c => { if (!uniq.find(u => u.in === c.chord.in)) uniq.push(c.chord); });
   $('gRes').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><div><div class="mut sm">Tonalité ${$('gKey').value === 'auto' ? 'détectée' : 'choisie'}</div><h2>${E.keyName(h.key)}</h2></div><div class="tag">${h.chords.length} accords · ${uniq.length} différents</div></div>
-    <p class="mut sm">Mélodie : ${G.notes.slice(0, 24).map(n => shortN(n.midi, flat)).join(' ')}${G.notes.length > 24 ? '…' : ''}</p>
-    <div class="row"><button class="b p" data-pl="all" ${G.rec ? '' : 'disabled'}>Voix + piano</button><button class="b" data-pl="piano">Piano seul</button><button class="b" data-pl="mel">Mélodie + piano</button><button class="b" data-pl="stop">Stop</button></div>
+    <div class="grid2 w3" style="margin:8px 0">
+      <div class="kpi"><div class="l">Notes chantées</div><div class="v">${G.notes.length}</div><div class="l">${fmtT(G.notes[G.notes.length - 1].t1 - G.notes[0].t0)} de chant</div></div>
+      <div class="kpi"><div class="l">Tempo</div><div class="v">${$('gBpm').value}</div><div class="l">${$('gTempoMode').value === 'auto' ? 'détecté automatiquement' : 'réglé à la main'}</div></div>
+      <div class="kpi"><div class="l">Justesse globale</div><div class="v">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'juste' : (G.off > 0 ? '+' : '−') + Math.abs(Math.round(G.off * 100)) + ' c'}</div><div class="l">${Math.abs(Math.round((G.off || 0) * 100)) < 10 ? 'accord global correct' : 'vous chantez un peu ' + (G.off > 0 ? 'haut' : 'bas') + ' : corrigé pour l\'analyse'}</div></div></div>
+    <p class="mut sm">Votre mélodie : ${G.notes.slice(0, 30).map(n => shortN(n.midi, flat)).join(' ')}${G.notes.length > 30 ? '…' : ''}</p>
+    ${roll(h)}
+    <div class="row" style="margin-top:10px"><button class="b p" data-pl="all">Ma voix + accords</button><button class="b" data-pl="mel">Ma mélodie au piano + accords</button><button class="b" data-pl="piano">Accords seuls</button><button class="b" data-pl="stop">Stop</button></div>
+    <p class="mut sm">« Ma mélodie au piano » rejoue au piano les notes que vous avez chantées, telles que l'application les a comprises : c'est le meilleur moyen de vérifier l'analyse.</p>
     <div class="grid2" style="margin-top:10px"><label class="sm">Volume voix<input type="range" id="vVoix" min="0" max="100" value="90"></label><label class="sm">Volume piano<input type="range" id="vPiano" min="0" max="100" value="70"></label></div></div>
    <div class="card"><div class="mut sm">Accord en cours</div><h2 id="gNow">${esc(h.chords[0].chord.fr)}</h2><div class="mut sm" id="gNowSub"></div><div id="gKb"></div></div>
    <div class="card"><h3>Grille d'accords</h3><p class="mut sm">Touchez un accord pour le voir sur le clavier et l'entendre. « Autres choix » propose des remplacements.</p>
@@ -962,6 +1015,18 @@ function drawG() {
   showChord(0);
   $('gGrid').querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; showChord(i, true); });
   $('gRes').querySelectorAll('[data-pl]').forEach(b => b.onclick = () => playG(b.dataset.pl));
+}
+
+function roll(h) {
+  const ns = G.notes, t0 = ns[0].t0, T = Math.max(ns[ns.length - 1].t1, h.chords[h.chords.length - 1].t1) - t0 + 0.2;
+  const lo = Math.min(...ns.map(n => n.midi)) - 2, hi = Math.max(...ns.map(n => n.midi)) + 2, W = Math.round(Math.max(340, T * 55)), H = 210, CH = 34; G.rollW = W;
+  const x = (t) => (t - t0) / T * W, y = (m) => 8 + (hi - m) / (hi - lo) * (H - CH - 24);
+  let s = `<div id="gRollBox" style="overflow-x:auto;border:1px solid var(--ln);border-radius:12px;background:#fff"><svg id="gRoll" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">`;
+  for (let m = lo; m <= hi; m++) { s += `<line x1="0" x2="${W}" y1="${y(m)}" y2="${y(m)}" stroke="${m % 12 === h.key.tonic ? '#c9d3df' : '#f0f3f7'}"/>`; if (m % 12 === h.key.tonic) s += `<text x="3" y="${y(m) - 2}" font-size="10" fill="#5b6b7f">${E.noteName(m, h.flat)}</text>`; }
+  if (G.an) { let p = '', pf = 0; G.an.frames.forEach(f => { if (!f.m || f.t < t0 - 0.1) { pf = 0; return; } p += (pf ? 'L' : 'M') + x(f.t).toFixed(1) + ' ' + y(f.m - (G.off || 0)).toFixed(1); pf = 1; }); s += `<path d="${p}" fill="none" stroke="#9fc0f5" stroke-width="1.5"/>`; }
+  ns.forEach(n => s += `<rect x="${x(n.t0)}" y="${y(n.midi) - 4}" width="${Math.max(3, x(n.t1) - x(n.t0))}" height="8" rx="4" fill="#0b2545"/>`);
+  h.chords.forEach((c, i) => s += `<rect x="${x(c.t0) + 1}" y="${H - CH - 8}" width="${Math.max(4, x(c.t1) - x(c.t0) - 2)}" height="${CH}" rx="6" fill="${i % 2 ? '#e3ecfb' : '#d3e2fb'}"/><text x="${x(c.t0) + 6}" y="${H - CH + 14}" font-size="12" font-weight="700" fill="#0b2545">${esc(c.chord.in)}</text><text x="${x(c.t0) + 6}" y="${H - CH + 2}" font-size="9" fill="#5b6b7f">${esc(c.chord.deg)}</text>`);
+  return s + `<line id="gHead" x1="0" x2="0" y1="0" y2="${H}" stroke="#c0392b" stroke-width="2" opacity="0"/></svg></div><div class="row sm mut" style="gap:14px;margin-top:4px"><span><b style="color:#0b2545">▬</b> vos notes</span><span><b style="color:#9fc0f5">▬</b> votre voix réelle</span><span><b style="color:#1f6feb">■</b> accords placés</span></div>`;
 }
 const fmtT = (s) => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
 function showChord(i, sound) {
@@ -982,9 +1047,10 @@ function playG(mode) {
     const s = ctx.createBufferSource(), vg = ctx.createGain(); vg.gain.value = $('vVoix').value / 100 * 1.6; s.buffer = b; s.connect(vg); vg.connect(ctx.destination); s.start(t0); srcs.push(s);
   }
   h.chords.forEach(c => chordAt(c.v, t0 + c.t0 - base, c.t1 - c.t0, 0.15, pg));
-  if (mode === 'mel') G.notes.forEach(n => tone(n.midi + 12 * (n.midi < 55 ? 1 : 0), t0 + n.t0 - base, n.t1 - n.t0, 0.22, pg));
+  if (mode === 'mel') G.notes.forEach(n => tone(n.midi, t0 + n.t0 - base, n.t1 - n.t0, 0.24, pg));
   let last = -1;
-  const tick = () => { const t = ctx.currentTime - t0 + base, i = h.chords.findIndex(c => t >= c.t0 && t < c.t1); if (i >= 0 && i !== last) { last = i; showChord(i); } if (t < h.chords[h.chords.length - 1].t1 + 1) raf = requestAnimationFrame(tick); };
+  const n0 = G.notes[0].t0, Tt = Math.max(G.notes[G.notes.length - 1].t1, h.chords[h.chords.length - 1].t1) - n0 + 0.2, hd = $('gHead');
+  const tick = () => { const t = ctx.currentTime - t0 + base, i = h.chords.findIndex(c => t >= c.t0 && t < c.t1); if (hd) { const xx = (t - n0) / Tt * G.rollW; hd.setAttribute('x1', xx); hd.setAttribute('x2', xx); const rb = $('gRollBox'); if (rb && (xx > rb.scrollLeft + rb.clientWidth - 40 || xx < rb.scrollLeft)) rb.scrollLeft = xx - 40; hd.setAttribute('opacity', t >= n0 ? 1 : 0); } if (i >= 0 && i !== last) { last = i; showChord(i); } if (t < h.chords[h.chords.length - 1].t1 + 1) raf = requestAnimationFrame(tick); };
   raf = requestAnimationFrame(tick);
 }
 
